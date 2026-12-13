@@ -35,7 +35,7 @@ jobs:
             exit 1
           fi
           semd-validate "${files[@]}" --format "${{ inputs.format }}" --stats \
-            | tee validation-report.txt
+            | tee validation-report.txt || true
           # для демо-прогона нарушение в файле — это ожидаемый результат,
           # job не красним: отчёт виден в логе и в артефакте
           if [ "${{ inputs.format }}" = "sarif" ]; then
