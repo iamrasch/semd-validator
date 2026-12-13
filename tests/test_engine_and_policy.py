@@ -344,3 +344,45 @@ def test_mandatory_failure_is_not_gap_without_observation():
     assert r.sch_failures
     assert all(f.mandatory and not f.registration_missed
                for f in r.sch_failures)
+
+
+# ---------------------------------------------------------------------------
+# Статусы: замечания не делают документ невалидным
+# ---------------------------------------------------------------------------
+
+def _result_with(**failure_kwargs):
+    r = FileResult(path="x.xml", doc_type="262")
+    r.sch_stats = {"checks": 1, "rules": 1}
+    if failure_kwargs:
+        r.sch_failures = [Failure(1, "Р", "m", "ctx", 1, **failure_kwargs)]
+    return r
+
+
+def test_statuses():
+    assert _result_with().status == "valid"
+    assert _result_with(mandatory=False).status == "valid_with_warnings"
+    assert _result_with(mandatory=True).status == "invalid"
+    assert _result_with().ok is True
+    assert _result_with(mandatory=False).ok is True
+    assert _result_with(mandatory=True).ok is False
+
+
+def test_cli_exit_codes_for_warnings(monkeypatch, capsys):
+    result = _result_with(mandatory=False)
+    monkeypatch.setattr(cli, "validate_file", lambda *a, **kw: result)
+    assert cli.main(["x.xml", "--quiet"]) == 0
+    assert cli.main(["x.xml", "--quiet", "--strict"]) == 4
+
+
+def test_json_status_and_counts():
+    payload = report.render_json([_result_with(mandatory=False)])
+    assert '"status": "valid_with_warnings"' in payload
+    assert '"warning_count": 1' in payload
+    assert '"critical_count": 0' in payload
+
+
+def test_sarif_non_mandatory_is_warning():
+    import json
+    sarif = json.loads(report.render_sarif([_result_with(mandatory=False)]))
+    res = sarif["runs"][0]["results"][0]
+    assert res["level"] == "warning"

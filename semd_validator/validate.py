@@ -36,8 +36,9 @@ class FileResult:
 
     @property
     def ok(self) -> bool:
+        """Нет критичных нарушений (XSD и обязательные правила)."""
         return (not self.parse_error and not self.xsd_errors
-                and not self.sch_failures)
+                and not self.critical_failures)
 
     @property
     def coverage_ok(self) -> bool:
@@ -47,6 +48,25 @@ class FileResult:
     @property
     def non_mandatory_failures(self) -> list:
         return [f for f in self.sch_failures if not f.mandatory]
+
+    @property
+    def critical_failures(self) -> list:
+        return [f for f in self.sch_failures if f.mandatory]
+
+    @property
+    def warning_failures(self) -> list:
+        return self.non_mandatory_failures
+
+    @property
+    def status(self) -> str:
+        """valid | valid_with_warnings | invalid | incomplete."""
+        if self.parse_error or self.xsd_errors or self.critical_failures:
+            return "invalid"
+        if not self.coverage_ok:
+            return "incomplete"
+        if self.warning_failures:
+            return "valid_with_warnings"
+        return "valid"
 
     @property
     def registration_missed_failures(self) -> list:
