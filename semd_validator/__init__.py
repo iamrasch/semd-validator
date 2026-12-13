@@ -12,7 +12,7 @@ try:  # версия из установленных метаданных, чт�
 
     __version__ = _dist_version("semd-validator")
 except Exception:  # запуск из исходников без установки
-    __version__ = "0.1.2"
+    __version__ = "0.1.3"
 
 SEMDS = {
     "262": {

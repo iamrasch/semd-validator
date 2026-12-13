@@ -1,4 +1,4 @@
-"""Семантика XPath-движка и политика вердикта (покрытие, РЭМД-пробелы)."""
+"""Семантика XPath-движка и политика вердикта (покрытие, обязательность)."""
 
 from __future__ import annotations
 
@@ -136,26 +136,27 @@ def test_coverage_ok_false_in_json():
 
 
 # ---------------------------------------------------------------------------
-# Пробелы регистрации в РЭМД
+# Обязательность и журнал регистрации
 # ---------------------------------------------------------------------------
 
-def test_remd_gap_marked_and_grouped(monkeypatch, capsys):
-    monkeypatch.setattr(validate_mod, "remd_gaps", lambda: (("У1-1", ""),))
+def test_registration_missed_marked(monkeypatch):
+    monkeypatch.setattr(validate_mod, "registration_observations",
+                        lambda: (("У1-1", ""),))
     r = validate_file(DATA.parents[1] / "demo" / "10_invalid_missing_realm_code.xml")
-    gaps = r.remd_gap_failures
-    assert gaps and all(f.rule_id == "У1-1" for f in gaps)
+    missed = r.registration_missed_failures
+    assert missed and all(f.rule_id == "У1-1" for f in missed)
 
     text = report.render_text([r])
-    assert "не ловит РЭМД" in text
-    assert "Вне проверок регистрации в РЭМД" in text
+    assert "пропущено при регистрации" in text
     payload = report.render_json([r])
-    assert '"remd_gap": true' in payload
+    assert '"registration_missed": true' in payload
 
 
-def test_remd_gaps_only_filters_text(monkeypatch):
-    monkeypatch.setattr(validate_mod, "remd_gaps", lambda: (("У1-1", ""),))
+def test_not_mandatory_filters_text(monkeypatch):
+    monkeypatch.setattr(validate_mod, "registration_observations",
+                        lambda: (("У1-1", ""),))
     r = validate_file(DATA.parents[1] / "demo" / "10_invalid_missing_realm_code.xml")
-    text = report.render_text([r], gaps_only=True)
+    text = report.render_text([r], flagged_only=True)
     assert "У1-1" in text
 
 
@@ -173,7 +174,7 @@ def test_seed_gap_rule_is_real(tmp_path):
     r = validate_file(path)
     assert not r.xsd_errors, "XSD это не проверяет — только schematron"
     gaps = [f for f in r.sch_failures if f.rule_id == "У3-21"]
-    assert gaps and all(f.remd_gap for f in gaps)
+    assert gaps and all(f.registration_missed for f in gaps)
 
 
 # ---------------------------------------------------------------------------
@@ -271,20 +272,21 @@ def test_division_by_zero_is_infinity():
     assert _eval("0 div 0", [])[0][1] != _eval("0 div 0", [])[0][1]
 
 
-def test_remd_gaps_reloads_on_mtime(tmp_path, monkeypatch):
-    path = tmp_path / "gaps.json"
-    path.write_text('{"gaps": []}', encoding="utf-8")
-    monkeypatch.setattr(validate_mod, "_REMD_GAPS", path)
-    assert validate_mod.remd_gaps() == ()
-    path.write_text('{"gaps": [{"rule_id": "У1-1"}]}', encoding="utf-8")
+def test_observations_reload_on_mtime(tmp_path, monkeypatch):
+    path = tmp_path / "observations.json"
+    path.write_text('{"observations": []}', encoding="utf-8")
+    monkeypatch.setattr(validate_mod, "_OBSERVATIONS", path)
+    assert validate_mod.registration_observations() == ()
+    path.write_text('{"observations": [{"rule_id": "У1-1"}]}',
+                    encoding="utf-8")
     import os
     os.utime(path, (path.stat().st_atime + 5, path.stat().st_mtime + 5))
-    assert validate_mod.remd_gaps() == (("У1-1", ""),)
+    assert validate_mod.registration_observations() == (("У1-1", ""),)
 
 
-def test_remd_gaps_only_exit_code(capsys):
+def test_not_mandatory_exit_code(capsys):
     demo = DATA.parents[1] / "demo" / "10_invalid_missing_realm_code.xml"
-    assert cli.main([str(demo), "--remd-gaps-only", "--quiet"]) == 0
+    assert cli.main([str(demo), "--not-mandatory", "--quiet"]) == 0
 
 
 def test_max_failures_zero_is_rejected(capsys):
@@ -315,3 +317,30 @@ def test_sarif_coverage_notification_and_type_ids():
     assert "SEMD-262-SCH-0002" in ids and "SEMD-282-SCH-0002" in ids
     assert any(res["ruleId"] == "SEMD-COVERAGE" for res in run["results"])
     assert any(res["level"] == "warning" for res in run["results"])
+
+
+def test_mandatory_classifier():
+    assert validate_mod._is_mandatory(
+        "У1-1: Элемент ClinicalDocument ОБЯЗАН содержать один [1..1] элемент realmCode")
+    assert validate_mod._is_mandatory(
+        "У1-7: Элемент ClinicalDocument ДОЛЖЕН содержать один [1..1] элемент effectiveTime")
+    assert not validate_mod._is_mandatory(
+        "У1-1: Элемент realmCode не должен иметь атрибут @nullFlavor")
+    assert not validate_mod._is_mandatory(
+        "У1-16: Элемент ClinicalDocument МОЖЕТ содержать произвольное количество [0..*] элементов")
+
+
+def test_non_mandatory_failure_is_flagged():
+    # запрет @nullFlavor — не обязательность
+    demo = DATA.parents[1] / "demo" / "12_invalid_realm_code_nullflavor.xml"
+    r = validate_file(demo)
+    flagged = [f for f in r.sch_failures if not f.mandatory]
+    assert flagged and not any(f.registration_missed for f in flagged)
+
+
+def test_mandatory_failure_is_not_gap_without_observation():
+    demo = DATA.parents[1] / "demo" / "10_invalid_missing_realm_code.xml"
+    r = validate_file(demo)
+    assert r.sch_failures
+    assert all(f.mandatory and not f.registration_missed
+               for f in r.sch_failures)

@@ -45,8 +45,23 @@ class FileResult:
         return self.coverage_errors == 0
 
     @property
-    def remd_gap_failures(self) -> list:
-        return [f for f in self.sch_failures if getattr(f, "remd_gap", False)]
+    def non_mandatory_failures(self) -> list:
+        return [f for f in self.sch_failures if not f.mandatory]
+
+    @property
+    def registration_missed_failures(self) -> list:
+        return [f for f in self.sch_failures if f.registration_missed]
+
+    @property
+    def flagged_failures(self) -> list:
+        if flag_policy() == "journal_only":
+            return self.registration_missed_failures
+        out, seen = [], set()
+        for f in self.non_mandatory_failures + self.registration_missed_failures:
+            if f.assert_index not in seen:
+                seen.add(f.assert_index)
+                out.append(f)
+        return out
 
 
 _schema_cache: dict = {}
@@ -91,47 +106,82 @@ def _schematron_for(doc_type: str):
     return sch
 
 
-_REMD_GAPS = DATA_DIR / "remd_gaps.json"
-_gaps_lock = threading.Lock()
-_gaps_cache = {"mtime": None, "gaps": ()}
+_OBSERVATIONS = DATA_DIR / "registration_observations.json"
+_observations_lock = threading.Lock()
+_observations_cache = {"mtime": None, "items": (),
+                       "policy": "mandatory_only"}
 
 
-def remd_gaps() -> tuple:
-    """Правила, нарушения которых регистрация в РЭМД не выявила.
+_MANDATORY_CARDINALITY = ("[1..1]", "[1..*]")
 
-    Список ведётся по журналу наблюдений (data/remd_gaps.json), это не
-    официальный перечень проверок РЭМД. Файл перечитывается при
+
+def _is_mandatory(message: str) -> bool:
+    """Обязательность по формулировке руководства.
+
+    «ОБЯЗАН…», «ДОЛЖЕН содержать/иметь…», кардинальность [1..1]/[1..*].
+    Запреты («не должен иметь») и «МОЖЕТ содержать» не считаются.
+    """
+    text = " ".join(message.lower().split())
+    if "не должен" in text or "не должна" in text or "не должны" in text:
+        return False
+    if "обязан" in text:
+        return True
+    for phrase in ("должен содержать", "должна содержать",
+                   "должны содержать", "должен иметь",
+                   "должна иметь", "должны иметь"):
+        if phrase in text:
+            return True
+    return any(card in text for card in _MANDATORY_CARDINALITY)
+
+
+def _observations_config() -> tuple:
+    """(policy, observations) из журнала наблюдений.
+
+    Список ведётся по журналу наблюдений (registration_observations.json),
+    это не официальный перечень проверок. Файл перечитывается при
     изменении mtime, чтобы правка не требовала перезапуска сервиса.
     """
     try:
-        mtime = _REMD_GAPS.stat().st_mtime
+        mtime = _OBSERVATIONS.stat().st_mtime
     except OSError:
-        return ()
-    with _gaps_lock:
-        if _gaps_cache["mtime"] == mtime:
-            return _gaps_cache["gaps"]
+        return _observations_cache["policy"], _observations_cache["items"]
+    with _observations_lock:
+        if _observations_cache["mtime"] == mtime:
+            return (_observations_cache["policy"],
+                    _observations_cache["items"])
         try:
-            payload = json.loads(_REMD_GAPS.read_text(encoding="utf-8"))
+            payload = json.loads(_OBSERVATIONS.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return ()
-        gaps = []
-        for item in payload.get("gaps", []):
+            return (_observations_cache["policy"],
+                    _observations_cache["items"])
+        policy = payload.get("policy") or "mandatory_only"
+        items = []
+        for item in (payload.get("observations")
+                     or payload.get("gaps") or []):
             rule_id = (item.get("rule_id") or "").strip()
             if rule_id:
-                gaps.append((rule_id, item.get("message_contains") or ""))
-        _gaps_cache["mtime"] = mtime
-        _gaps_cache["gaps"] = tuple(gaps)
-        return _gaps_cache["gaps"]
+                items.append((rule_id, item.get("message_contains") or ""))
+        _observations_cache["mtime"] = mtime
+        _observations_cache["items"] = tuple(items)
+        _observations_cache["policy"] = policy
+        return policy, _observations_cache["items"]
 
 
-def _mark_remd_gaps(failures) -> None:
-    gaps = remd_gaps()
-    if not gaps:
-        return
+def registration_observations() -> tuple:
+    return _observations_config()[1]
+
+
+def flag_policy() -> str:
+    return _observations_config()[0]
+
+
+def _classify_failures(failures) -> None:
+    observations = registration_observations()
     for f in failures:
-        for rule_id, needle in gaps:
+        f.mandatory = _is_mandatory(f.message)
+        for rule_id, needle in observations:
             if f.rule_id == rule_id and (not needle or needle in f.message):
-                f.remd_gap = True
+                f.registration_missed = True
                 break
 
 
@@ -201,7 +251,7 @@ def validate_file(path: str | Path,
         result.sch_stats = stats
         result.coverage_errors = (stats["parse_errors"]
                                   + stats["assert_errors"])
-        _mark_remd_gaps(failures)
+        _classify_failures(failures)
 
     if not use_xsd:
         result.skipped.append("xsd")
