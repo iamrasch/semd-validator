@@ -68,6 +68,13 @@ def to_number(node) -> float:
         return float("nan")
 
 
+def _xpath_round(v: float) -> float:
+    """round() по XPath: половина округляется вверх, NaN остаётся NaN."""
+    if v != v:
+        return v
+    return math.floor(v + 0.5)
+
+
 def truthy(seq) -> bool:
     if not seq:
         return False
@@ -108,7 +115,9 @@ def _values_equal(a, b) -> bool:
 def _compare(op: str, left, right) -> bool:
     """Сравнение последовательностей (семантика XPath 2.0, упрощённая)."""
     if not left or not right:
-        return op == "!="
+        # XPath 1.0/2.0: сравнение с пустой последовательностью ложно
+        # для любого оператора, включая !=.
+        return False
     if op == "=":
         return any(_values_equal(a, b) for a in left for b in right)
     if op == "!=":
@@ -518,17 +527,14 @@ class Parser:
 # Вычисление
 # ---------------------------------------------------------------------------
 
-_STATE = {"position": 1, "last": 1}
-
-
 def parse(expr: str, namespaces: dict):
     return Parser(expr, namespaces).parse()
 
 
 def evaluate(expr, context_nodes, position=1, last=None):
     """Вычисляет выражение. Возвращает последовательность значений."""
-    _STATE["position"] = position
-    _STATE["last"] = last if last is not None else len(context_nodes)
+    if last is None:
+        last = len(context_nodes)
 
     if isinstance(expr, Literal):
         if expr.kind == "s":
@@ -606,7 +612,15 @@ def evaluate_path(path, context_nodes):
         return (evaluate_path(path.left, context_nodes)
                 + evaluate_path(path.right, context_nodes))
     if path.absolute:
-        current = [context_nodes[0]]
+        # Абсолютный путь отсчитывается от корня документа, а не от
+        # контекстного узла (иначе //x внутри assert ищет в поддереве).
+        el = _element_of(context_nodes[0])
+        if isinstance(el, DocRoot):
+            current = [el]
+        else:
+            tree = getattr(el, "getroottree", lambda: None)()
+            root = tree.getroot() if tree is not None else el
+            current = [DocRoot(root)]
     else:
         current = list(context_nodes)
     if not path.steps:
@@ -648,7 +662,7 @@ class DocRoot:
         return iter([self._root])
 
     def iter(self):
-        return iter([self._root] + list(self._root.iter()))
+        return self._root.iter()
 
 
 def _match_name(node, name):
@@ -699,7 +713,8 @@ def _apply_step(step: PathStep, nodes):
         if step.axis == "child":
             candidates = list(el)
         else:  # descendant-or-self
-            candidates = [el] + list(el.iter())
+            # iter() уже включает сам узел
+            candidates = list(el.iter())
         for cand in candidates:
             if _match_name(cand, step.name):
                 out.append(cand)
@@ -718,7 +733,7 @@ def _apply_predicate(nodes, pred):
         return nodes[-1:] if nodes else []
     out = []
     for i, node in enumerate(nodes, 1):
-        if truthy(evaluate(pred, [node], position=i)):
+        if truthy(evaluate(pred, [node], position=i, last=len(nodes))):
             out.append(node)
     return out
 
@@ -737,30 +752,35 @@ def _eval_call(call: Call, context_nodes, position, last):
     if name == "substring":
         val = evaluate(call.args[0], context_nodes, position, last)
         s = seq_string_value(val)
-        start = int(to_number(evaluate(
+        start = _xpath_round(to_number(evaluate(
             call.args[1], context_nodes, position, last)[0]))
         if len(call.args) > 2:
-            ln = int(to_number(evaluate(
+            ln = _xpath_round(to_number(evaluate(
                 call.args[2], context_nodes, position, last)[0]))
-            if start >= 1 and ln >= 0:
-                return [("s", s[start - 1:start - 1 + ln])]
+            if start != start or ln != ln:
+                return [("s", "")]
+            # символы с позицией p: start <= p < start + length
+            return [("s", "".join(
+                ch for p, ch in enumerate(s, 1)
+                if p >= start and p < start + ln))]
+        if start != start:
             return [("s", "")]
-        if start >= 1:
-            return [("s", s[start - 1:])]
-        return [("s", s[max(0, len(s) + start):])]
+        return [("s", "".join(
+            ch for p, ch in enumerate(s, 1) if p >= start))]
     if name == "matches":
         val = evaluate(call.args[0], context_nodes, position, last)
         s = seq_string_value(val)
         pattern = (call.args[1].value
                    if isinstance(call.args[1], Literal) else "")
         try:
-            return [("b", re.fullmatch(pattern, s) is not None)]
+            # fn:matches — поиск подстроки, а не полное совпадение
+            return [("b", re.search(pattern, s) is not None)]
         except re.error:
             return [("b", False)]
     if name == "last":
-        return [("n", float(_STATE["last"]))]
+        return [("n", float(last))]
     if name == "position":
-        return [("n", float(_STATE["position"]))]
+        return [("n", float(position))]
     if name == "number":
         val = evaluate(call.args[0], context_nodes, position, last)
         return [("n", to_number(val[0]) if val else float("nan"))]

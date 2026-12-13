@@ -7,7 +7,12 @@
 по реализации ЕГИСЗ.
 """
 
-__version__ = "0.1.0"
+try:  # версия из установленных метаданных, чтобы не дублировать её в коде
+    from importlib.metadata import version as _dist_version
+
+    __version__ = _dist_version("semd-validator")
+except Exception:  # запуск из исходников без установки
+    __version__ = "0.1.1"
 
 SEMDS = {
     "262": {

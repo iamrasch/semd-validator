@@ -29,7 +29,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="пропустить schematron-проверки")
     p.add_argument("--max-failures", type=int, default=None, metavar="N",
                    help="ограничить число показываемых нарушений schematron "
-                        "на файл (полный список в json/sarif)")
+                        "на файл в текстовом отчёте (json/sarif всегда полные)")
+    p.add_argument("--remd-gaps-only", action="store_true",
+                   help="показать только нарушения из правил, которые "
+                        "не выявила регистрация в РЭМД (журнал наблюдений)")
     p.add_argument("--stats", action="store_true",
                    help="показывать статистику прогона (text)")
     p.add_argument("--quiet", "-q", action="store_true",
@@ -49,11 +52,14 @@ def main(argv=None) -> int:
             doc_type=args.type,
             use_xsd=not args.no_xsd,
             use_schematron=not args.no_schematron,
-            max_schematron_failures=args.max_failures,
         )
         results.append(r)
         if not r.ok:
             exit_code = 1
+        elif not r.coverage_ok and exit_code == 0:
+            # нарушения не найдены, но движок не покрыл часть правил:
+            # «валидно» утверждать нельзя
+            exit_code = 3
     if not args.quiet:
         if args.format == "json":
             print(render_json(results))
@@ -61,7 +67,8 @@ def main(argv=None) -> int:
             print(render_sarif(results))
         else:
             print(render_text(results, show_stats=args.stats,
-                              max_failures=args.max_failures or 50))
+                              max_failures=args.max_failures or 50,
+                              gaps_only=args.remd_gaps_only))
     return exit_code
 
 

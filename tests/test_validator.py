@@ -32,6 +32,7 @@ def test_example_is_valid(path):
     assert not r.sch_failures, [f.message for f in r.sch_failures]
     assert r.sch_stats["assert_errors"] == 0
     assert r.sch_stats["parse_errors"] == 0
+    assert r.coverage_ok
 
 
 def test_detection_by_template_id():
@@ -62,7 +63,8 @@ def test_missing_realm_code_fails(tmp_path):
 
     path = _mutate(tmp_path, EXAMPLES_262[0], transform)
     r = validate_file(path)
-    assert not r.xsd_errors or True  # XSD может не ругаться (minOccurs)
+    # minOccurs=0 у realmCode — ловит только schematron
+    assert len(r.xsd_errors) == 1
     failed_ids = {f.rule_id for f in r.sch_failures}
     assert "У1-1" in failed_ids
 
@@ -142,19 +144,11 @@ def test_unknown_semd_type(tmp_path):
 # CLI и форматы отчётов
 # ---------------------------------------------------------------------------
 
-def test_cli_exit_codes(capsys):
+def test_cli_exit_codes(capsys, tmp_path):
     assert main([str(EXAMPLES_262[0]), "--quiet"]) == 0
-    bad = Path(tmp_path_xml())
+    bad = tmp_path / "empty.xml"
+    bad.write_text("<ClinicalDocument/>", encoding="utf-8")
     assert main([str(bad), "--quiet"]) == 1
-
-
-def tmp_path_xml():
-    import tempfile
-    f = tempfile.NamedTemporaryFile(suffix=".xml", delete=False,
-                                    prefix="semd_test_")
-    f.write(b"<ClinicalDocument/>")
-    f.close()
-    return f.name
 
 
 def test_cli_json_output(capsys):
@@ -179,12 +173,12 @@ def test_cli_sarif_output(capsys, tmp_path):
     sarif = json.loads(out[out.index("{"):])
     assert sarif["version"] == "2.1.0"
     assert sarif["runs"][0]["results"]
-    assert any(f["ruleId"] == "SEMD-SCH-0002"
-               for f in sarif["runs"][0]["results"]) or \
-        any(r["ruleId"].startswith("SEMD-SCH")
-            for r in sarif["runs"][0]["results"])
+    rules = {r["id"] for r in sarif["runs"][0]["tool"]["driver"]["rules"]}
+    results = sarif["runs"][0]["results"]
+    assert all(r["ruleId"] in rules for r in results)
+    assert any(r["ruleId"].startswith("SEMD-SCH") for r in results)
 
 
-def test_cli_max_failures(capsys):
+def test_cli_max_failures_keeps_text_only(capsys):
     code = main([str(EXAMPLES_262[0]), "--max-failures", "1"])
     assert code == 0

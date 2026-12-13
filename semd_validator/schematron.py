@@ -112,6 +112,7 @@ class Failure:
     message: str
     context: str
     line: int | None
+    remd_gap: bool = False   # нарушение, которое не выявила регистрация в РЭМД
 
 
 def run(root_element, schematron: Schematron, max_failures: int | None = None):

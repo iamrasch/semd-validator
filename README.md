@@ -46,10 +46,14 @@ semd-validate *.xml --format sarif > results.sarif
 
 # только XSD / только schematron, лимит показов
 semd-validate *.xml --no-schematron --max-failures 10
+
+# только то, что не выявила регистрация в РЭМД (журнал наблюдений)
+semd-validate *.xml --remd-gaps-only
 ```
 
 Код возврата: `0` — всё валидно, `1` — есть нарушения, `2` — ошибка
-входа/аргументов.
+аргументов, `3` — нарушения не найдены, но движок не смог вычислить
+часть правил (вердикт неполный).
 
 ### Форматы отчётов
 
@@ -57,13 +61,17 @@ semd-validate *.xml --no-schematron --max-failures 10
   правил (У1-1, Main07-1 и т.д.) и номерами строк XML;
 - `json` — полный машинный отчёт;
 - `sarif` — SARIF 2.1.0, загружается в GitHub code scanning через
-  `github/code-scanning` (каждый assert — отдельное правило
+  `github/codeql-action/upload-sarif` (каждый assert — отдельное правило
   `SEMD-SCH-NNNN`, XSD-ошибки — `SEMD-XSD`).
+
+`--max-failures` ограничивает только текстовый отчёт; в JSON и SARIF
+всегда попадают все нарушения.
 
 ## GitHub Action
 
-Composite-экшен проверяет файлы в репозитории и кладёт SARIF в
-Security → Code scanning:
+Composite-экшен проверяет файлы репозитория; при необходимости пишет
+SARIF в файл, который затем загружается в Security → Code scanning
+отдельным шагом:
 
 ```yaml
 name: validate-semd
@@ -81,16 +89,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: iamrasch/semd-validator@v0.1.0
+      - uses: iamrasch/semd-validator@v0.1.1
+        with:
+          sarif-output: semd.sarif
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: semd.sarif
 ```
 
-Пример workflow с загрузкой SARIF:
+Без входа `paths` проверяются все XML-файлы из `git ls-files`; `paths`
+принимает glob-маски через пробел. Если файлы не найдены, экшен
+завершается ошибкой, а не «успехом вхолостую».
+
+Ручной запуск без экшена:
 
 ```yaml
 - name: Validate СЭМД
   run: |
     pip install .
-    semd-validate $(git ls-files '*.xml') --format sarif > semd.sarif || true
+    git ls-files -z '*.xml' | xargs -0 semd-validate --format sarif > semd.sarif || true
 - name: Upload SARIF
   uses: github/codeql-action/upload-sarif@v3
   with:
@@ -107,28 +125,43 @@ jobs:
   СЭМД 262 (ред. 1, v=2) и 282 (ред. 1, v=3);
 - эталонные XML-примеры (АГ и СД) — используются как тесты.
 
-Перед включением в пакет файлы проходят две нейтрализующие правки
-(скрипт `scripts/prepare_data.py`, см. его docstring):
-
-1. пути `schemaLocation` в Windows-стиле (`coreschemas\...`) заменяются
-   на прямые — иначе libxml2 не находит включаемые схемы;
-2. у ограничений с `enumeration` на базе типа `cs` базовый тип
-   заменяется на `xsd:token` — паттерн базового типа `[^/s]+`
-   формально несовместим со значениями вида `application/dicom`,
-   а enumeration уже фиксирует допустимые значения, поэтому для
-   валидации документа замена эквивалентна.
-
-Ограничения на базе `uid` не трогаются.
+Перед включением в пакет файлы проходят одну техническую правку
+(скрипт `scripts/prepare_data.py`): пути `schemaLocation` в
+Windows-стиле (`coreschemas\...`) заменяются на прямые — иначе libxml2
+не находит включаемые схемы. Содержание схем и правил не меняется.
 
 ## Ограничения
 
 - Движок XPath покрывает подмножество, которое встречается в
-  официальных правилах; при `parse_errors > 0` в статистике (`--stats`)
-  стоит проверить, не появилось ли в новых редакциях правил
-  неподдерживаемых конструкций.
+  официальных правилах. Если в новой редакции появится неподдерживаемая
+  конструкция, валидатор не промолчит: такие правила считаются
+  невычисленными, в отчёте появляется предупреждение, а код возврата
+  становится `3` (в JSON — `coverage_ok: false`).
 - Схемы и правила привязаны к редакциям 1 комплектов 262/282; при
   выходе новых редакций данные обновляются через
   `scripts/prepare_data.py`.
+
+## Пробелы регистрации в РЭМД
+
+Часть нарушений регистрация в РЭМД не выявляет — они видны только при
+проверке schematron. Такие правила ведутся в
+`semd_validator/data/remd_gaps.json` (журнал наблюдений, не
+официальный перечень проверок РЭМД). Нарушения по этим правилам
+помечаются в текстовом отчёте как «не ловит РЭМД» и выводятся отдельной
+строкой; в JSON у нарушения есть `remd_gap: true`, в SARIF — тег
+`remd-gap` и свойство `remdGap`.
+
+Запись добавляется вручную по факту наблюдения:
+
+```json
+{"rule_id": "У3-21",
+ "message_contains": "не менее одного [1..*] элемента entry",
+ "observed": "2026-12-14",
+ "note": "Документ прошёл регистрацию, нарушение найдено валидатором"}
+```
+
+`message_contains` уточняет конкретный assert, если `rule_id`
+повторяется (в комплектах один номер покрывает несколько assert-ов).
 
 ## Демонстрация для заказчика
 
