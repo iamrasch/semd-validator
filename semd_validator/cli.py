@@ -35,6 +35,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="показать только нарушения вне обязательности и "
                         "подтверждённо пропущенные при регистрации "
                         "(--remd-gaps-only — устаревший синоним)")
+    p.add_argument("--strict", action="store_true",
+                   help="считать некритичные замечания ошибкой (код 4)")
     p.add_argument("--stats", action="store_true",
                    help="показывать статистику прогона (text)")
     p.add_argument("--quiet", "-q", action="store_true",
@@ -51,6 +53,11 @@ def main(argv=None) -> int:
         parser.error("--max-failures должен быть >= 1")
     results = []
     exit_code = 0
+    rank = {0: 0, 4: 1, 3: 2, 1: 3}
+
+    def raise_to(code: int, current: int) -> int:
+        return code if rank[code] > rank[current] else current
+
     for path in args.files:
         r = validate_file(
             path,
@@ -61,14 +68,14 @@ def main(argv=None) -> int:
         results.append(r)
         if args.not_mandatory:
             if r.flagged_failures:
-                exit_code = 1
+                exit_code = raise_to(1, exit_code)
         else:
-            if not r.ok:
-                exit_code = 1
-            elif not r.coverage_ok and exit_code == 0:
-                # нарушения не найдены, но движок не покрыл часть правил:
-                # «валидно» утверждать нельзя
-                exit_code = 3
+            if r.status == "invalid":
+                exit_code = raise_to(1, exit_code)
+            elif r.status == "incomplete":
+                exit_code = raise_to(3, exit_code)
+            elif r.status == "valid_with_warnings" and args.strict:
+                exit_code = raise_to(4, exit_code)
     if not args.quiet:
         if args.format == "json":
             print(render_json(results))

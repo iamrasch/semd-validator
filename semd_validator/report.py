@@ -44,6 +44,15 @@ def render_text(results, show_stats: bool = False, max_failures: int = 50,
         if r.doc_type_source:
             type_name += f" (определено по {r.doc_type_source})"
         lines.append(f"  {type_name}")
+        verdict = {
+            "valid": "Соответствует",
+            "valid_with_warnings": (
+                f"Соответствует, некритичных замечаний — "
+                f"{len(r.warning_failures)}"),
+            "invalid": "Не соответствует",
+            "incomplete": "Проверено не полностью",
+        }.get(r.status, r.status)
+        lines.append(f"  {verdict}")
         if not flagged_only:
             if r.xsd_errors:
                 lines.append(f"  XSD: нарушений — {len(r.xsd_errors)}")
@@ -77,15 +86,15 @@ def render_text(results, show_stats: bool = False, max_failures: int = 50,
                         "  Schematron: нарушений вне обязательности нет")
             elif r.sch_failures:
                 parts = []
-                if non_mandatory:
-                    parts.append(f"вне обязательности — {len(non_mandatory)}")
                 if missed:
                     parts.append(
                         f"пропущено при регистрации — {len(missed)}")
                 suffix = ", " + ", ".join(parts) if parts else ""
                 lines.append(
                     f"  Schematron: нарушений — {len(r.sch_failures)} "
-                    f"из {st['checks']} проверок{suffix}")
+                    f"из {st['checks']} проверок "
+                    f"(критичных — {len(r.critical_failures)}, "
+                    f"замечаний — {len(r.warning_failures)}){suffix}")
                 for f in r.sch_failures[:max_failures]:
                     rid = f" [{f.rule_id}]" if f.rule_id else ""
                     loc = f"строка {f.line}" if f.line else ""
@@ -124,6 +133,7 @@ def render_json(results) -> str:
         payload.append({
             "path": r.path,
             "ok": r.ok,
+            "status": r.status,
             "parse_error": r.parse_error,
             "doc_type": r.doc_type,
             "doc_type_source": r.doc_type_source,
@@ -147,6 +157,8 @@ def render_json(results) -> str:
                 } for f in r.sch_failures],
             },
             "coverage_ok": r.coverage_ok,
+            "critical_count": len(r.critical_failures),
+            "warning_count": len(r.warning_failures),
             "non_mandatory_count": len(r.non_mandatory_failures),
             "registration_missed_count": len(r.registration_missed_failures),
             "skipped": r.skipped,
@@ -217,11 +229,12 @@ def render_sarif(results) -> str:
                     "semdRuleId": f.rule_id,
                     "mandatory": f.mandatory,
                     "registrationMissed": f.registration_missed,
-                    "problem.severity": "error"},
+                    "problem.severity": ("error" if f.mandatory
+                                         else "warning")},
             })
             runs_results.append({
                 "ruleId": rid,
-                "level": "error",
+                "level": "error" if f.mandatory else "warning",
                 "message": {"text": f.message},
                 "properties": {"mandatory": f.mandatory,
                                "registrationMissed": f.registration_missed},
