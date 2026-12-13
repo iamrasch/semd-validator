@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "semd-validator"
-version = "0.1.0"
+version = "0.1.1"
 description = "Валидатор СЭМД 262/282 (дистанционное наблюдение, ЕГИСЗ): XSD + schematron"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -23,7 +23,8 @@ semd-validate = "semd_validator.cli:main"
 include = ["semd_validator*"]
 
 [tool.setuptools.package-data]
-semd_validator = ["data/**/*.xsd", "data/**/*.sch", "data/**/*.xml"]
+semd_validator = ["data/**/*.xsd", "data/**/*.sch", "data/**/*.xml",
+                  "data/**/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

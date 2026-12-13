@@ -365,7 +365,7 @@ RoseTree XML to Schema: $Id: VocabXMLtoXSD.xsl,v 1.6 2005/05/24 00:14:18 lmckenz
       <xsd:annotation>
          <xsd:documentation>abstDomain: V14832 (C-0-D14824-V14832-cpt)</xsd:documentation>
       </xsd:annotation>
-      <xsd:restriction base="xsd:token">
+      <xsd:restriction base="cs">
          <xsd:enumeration value="application/dicom"/>
          <xsd:enumeration value="application/msword"/>
          <xsd:enumeration value="application/pdf"/>
@@ -375,7 +375,7 @@ RoseTree XML to Schema: $Id: VocabXMLtoXSD.xsl,v 1.6 2005/05/24 00:14:18 lmckenz
       <xsd:annotation>
          <xsd:documentation>abstDomain: V14835 (C-0-D14824-V14835-cpt)</xsd:documentation>
       </xsd:annotation>
-      <xsd:restriction base="xsd:token">
+      <xsd:restriction base="cs">
          <xsd:enumeration value="audio/basic"/>
          <xsd:enumeration value="audio/k32adpcm"/>
          <xsd:enumeration value="audio/mpeg"/>
@@ -385,7 +385,7 @@ RoseTree XML to Schema: $Id: VocabXMLtoXSD.xsl,v 1.6 2005/05/24 00:14:18 lmckenz
       <xsd:annotation>
          <xsd:documentation>abstDomain: V14839 (C-0-D14824-V14839-cpt)</xsd:documentation>
       </xsd:annotation>
-      <xsd:restriction base="xsd:token">
+      <xsd:restriction base="cs">
          <xsd:enumeration value="image/g3fax"/>
          <xsd:enumeration value="image/gif"/>
          <xsd:enumeration value="image/jpeg"/>
@@ -397,7 +397,7 @@ RoseTree XML to Schema: $Id: VocabXMLtoXSD.xsl,v 1.6 2005/05/24 00:14:18 lmckenz
       <xsd:annotation>
          <xsd:documentation>abstDomain: V14848 (C-0-D14824-V14848-cpt)</xsd:documentation>
       </xsd:annotation>
-      <xsd:restriction base="xsd:token">
+      <xsd:restriction base="cs">
          <xsd:enumeration value="model/vrml"/>
       </xsd:restriction>
    </xsd:simpleType>
@@ -405,7 +405,7 @@ RoseTree XML to Schema: $Id: VocabXMLtoXSD.xsl,v 1.6 2005/05/24 00:14:18 lmckenz
       <xsd:annotation>
          <xsd:documentation>abstDomain: V14850 (C-0-D14824-V14850-cpt)</xsd:documentation>
       </xsd:annotation>
-      <xsd:restriction base="xsd:token">
+      <xsd:restriction base="cs">
          <xsd:enumeration value="multipart/x-hl7-cda-level1"/>
       </xsd:restriction>
    </xsd:simpleType>
@@ -413,7 +413,7 @@ RoseTree XML to Schema: $Id: VocabXMLtoXSD.xsl,v 1.6 2005/05/24 00:14:18 lmckenz
       <xsd:annotation>
          <xsd:documentation>abstDomain: V14825 (C-0-D14824-V14825-cpt)</xsd:documentation>
       </xsd:annotation>
-      <xsd:restriction base="xsd:token">
+      <xsd:restriction base="cs">
          <xsd:enumeration value="text/html"/>
          <xsd:enumeration value="text/plain"/>
          <xsd:enumeration value="text/rtf"/>
@@ -426,7 +426,7 @@ RoseTree XML to Schema: $Id: VocabXMLtoXSD.xsl,v 1.6 2005/05/24 00:14:18 lmckenz
       <xsd:annotation>
          <xsd:documentation>abstDomain: V14845 (C-0-D14824-V14845-cpt)</xsd:documentation>
       </xsd:annotation>
-      <xsd:restriction base="xsd:token">
+      <xsd:restriction base="cs">
          <xsd:enumeration value="video/mpeg"/>
          <xsd:enumeration value="video/x-avi"/>
       </xsd:restriction>
@@ -554,7 +554,7 @@ RoseTree XML to Schema: $Id: VocabXMLtoXSD.xsl,v 1.6 2005/05/24 00:14:18 lmckenz
       <xsd:annotation>
          <xsd:documentation>vocSet: D14866 (C-0-D14866-cpt)</xsd:documentation>
       </xsd:annotation>
-      <xsd:restriction base="xsd:token">
+      <xsd:restriction base="cs">
          <xsd:enumeration value="fax"/>
          <!--<xsd:enumeration value="file"/>-->
          <!--<xsd:enumeration value="ftp"/>-->

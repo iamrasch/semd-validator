@@ -50,3 +50,27 @@ jobs:
           assert not sarif["runs"][0]["results"]
           print("SARIF smoke OK")
           EOF
+
+  action-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Валидные файлы и SARIF
+        uses: ./
+        with:
+          paths: "demo/0*.xml"
+          sarif-output: "semd-valid.sarif"
+      - name: SARIF создан
+        run: test -s semd-valid.sarif
+      - name: Невалидный файл валит шаг
+        id: invalid
+        continue-on-error: true
+        uses: ./
+        with:
+          paths: "demo/10_invalid_missing_realm_code.xml"
+      - name: Проверить код возврата action
+        run: |
+          if [ "${{ steps.invalid.outcome }}" != "failure" ]; then
+            echo "Ожидалось падение на невалидном файле"
+            exit 1
+          fi

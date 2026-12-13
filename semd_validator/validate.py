@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import threading
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 from lxml import etree
@@ -31,44 +33,96 @@ class FileResult:
     sch_failures: list = field(default_factory=list)  # list[Failure]
     sch_stats: dict = field(default_factory=dict)
     skipped: list = field(default_factory=list)      # что не проверяли
+    coverage_errors: int = 0                          # правил не удалось вычислить
 
     @property
     def ok(self) -> bool:
         return (not self.parse_error and not self.xsd_errors
                 and not self.sch_failures)
 
+    @property
+    def coverage_ok(self) -> bool:
+        """True, если движок вычислил все правила (нет пропусков)."""
+        return self.coverage_errors == 0
+
+    @property
+    def remd_gap_failures(self) -> list:
+        return [f for f in self.sch_failures if getattr(f, "remd_gap", False)]
+
 
 _schema_cache: dict = {}
 _schema_lock = threading.Lock()
+_validate_lock = threading.Lock()
 
 
 def _schema_for(doc_type: str):
-    # XMLSchema/lxml не потокобезопасны — кэш на поток
-    local = getattr(_thread_schemas, "cache", None)
-    if local is None:
-        local = _thread_schemas.cache = {}
-    if doc_type not in local:
-        with _schema_lock:
-            if doc_type not in _schema_cache:
-                xsd_path = DATA_DIR / doc_type / "xsd" / "CDA.xsd"
-                with open(xsd_path, "rb") as f:
-                    schema_doc = etree.parse(f)
-                _schema_cache[doc_type] = etree.XMLSchema(schema_doc)
-        local[doc_type] = _schema_cache[doc_type]
-    return local[doc_type]
+    with _schema_lock:
+        schema = _schema_cache.get(doc_type)
+        if schema is None:
+            xsd_path = DATA_DIR / doc_type / "xsd" / "CDA.xsd"
+            with open(xsd_path, "rb") as f:
+                schema_doc = etree.parse(f)
+            schema = etree.XMLSchema(schema_doc)
+            _schema_cache[doc_type] = schema
+    return schema
 
 
-_thread_schemas = threading.local()
+def _xsd_errors(schema, tree) -> list:
+    # XMLSchema и его error_log не потокобезопасны: validate и чтение
+    # журнала выполняются под одним локом.
+    with _validate_lock:
+        valid = schema.validate(tree)
+        if valid:
+            return []
+        return [XsdError(line=e.line, message=e.message)
+                for e in schema.error_log]
 
 
 _schematron_cache: dict = {}
+_schematron_lock = threading.Lock()
 
 
 def _schematron_for(doc_type: str):
-    if doc_type not in _schematron_cache:
-        sch_path = DATA_DIR / doc_type / "schematron" / f"{doc_type}.sch"
-        _schematron_cache[doc_type] = sch_mod.Schematron.load(sch_path)
-    return _schematron_cache[doc_type]
+    with _schematron_lock:
+        sch = _schematron_cache.get(doc_type)
+        if sch is None:
+            sch_path = DATA_DIR / doc_type / "schematron" / f"{doc_type}.sch"
+            sch = sch_mod.Schematron.load(sch_path)
+            _schematron_cache[doc_type] = sch
+    return sch
+
+
+_REMD_GAPS = DATA_DIR / "remd_gaps.json"
+
+
+@lru_cache(maxsize=1)
+def remd_gaps() -> tuple:
+    """Правила, нарушения которых регистрация в РЭМД не выявила.
+
+    Список ведётся по журналу наблюдений (data/remd_gaps.json), это не
+    официальный перечень проверок РЭМД.
+    """
+    try:
+        payload = json.loads(_REMD_GAPS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ()
+    gaps = []
+    for item in payload.get("gaps", []):
+        rule_id = (item.get("rule_id") or "").strip()
+        if rule_id:
+            gaps.append((rule_id, item.get("message_contains") or ""))
+    return tuple(gaps)
+
+
+def _mark_remd_gaps(failures) -> None:
+    gaps = remd_gaps()
+    if not gaps:
+        return
+    for f in failures:
+        for rule_id, needle in gaps:
+            if f.rule_id == rule_id and (not needle or needle in f.message):
+                f.remd_gap = True
+                break
 
 
 def detect_type(root) -> tuple[str | None, str]:
@@ -126,11 +180,7 @@ def validate_file(path: str | Path,
 
     if use_xsd:
         schema = _schema_for(result.doc_type)
-        if not schema.validate(tree):
-            for error in schema.error_log:
-                result.xsd_errors.append(XsdError(
-                    line=error.line,
-                    message=error.message))
+        result.xsd_errors = _xsd_errors(schema, tree)
 
     if use_schematron:
         sch = _schematron_for(result.doc_type)
@@ -138,6 +188,9 @@ def validate_file(path: str | Path,
             root, sch, max_failures=max_schematron_failures)
         result.sch_failures = failures
         result.sch_stats = stats
+        result.coverage_errors = (stats["parse_errors"]
+                                  + stats["assert_errors"])
+        _mark_remd_gaps(failures)
 
     if not use_xsd:
         result.skipped.append("xsd")
