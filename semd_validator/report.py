@@ -16,8 +16,23 @@ def _uri(path: str) -> str:
     return quote(str(path).replace("\\", "/"), safe="/")
 
 
+def _labels(f) -> str:
+    if f.registration_missed:
+        return " (пропущено при регистрации)"
+    if not f.mandatory:
+        return " (не обязательность)"
+    return ""
+
+
+def _refs(items, max_items=None) -> str:
+    shown = items if max_items is None else items[:max_items]
+    return ", ".join(
+        f"#{f.assert_index}" + (f" [{f.rule_id}]" if f.rule_id else "")
+        for f in shown)
+
+
 def render_text(results, show_stats: bool = False, max_failures: int = 50,
-                gaps_only: bool = False) -> str:
+                flagged_only: bool = False) -> str:
     lines = []
     max_xsd = 50
     for r in results:
@@ -29,7 +44,7 @@ def render_text(results, show_stats: bool = False, max_failures: int = 50,
         if r.doc_type_source:
             type_name += f" (определено по {r.doc_type_source})"
         lines.append(f"  {type_name}")
-        if not gaps_only:
+        if not flagged_only:
             if r.xsd_errors:
                 lines.append(f"  XSD: нарушений — {len(r.xsd_errors)}")
                 for err in r.xsd_errors[:max_xsd]:
@@ -44,30 +59,37 @@ def render_text(results, show_stats: bool = False, max_failures: int = 50,
                 lines.append("  XSD: OK")
         if r.sch_failures is not None and r.sch_stats:
             st = r.sch_stats
-            gaps = [f for f in r.sch_failures if f.remd_gap]
-            if gaps_only:
-                if gaps:
+            non_mandatory = r.non_mandatory_failures
+            missed = r.registration_missed_failures
+            flagged = r.flagged_failures
+            if flagged_only:
+                if flagged:
                     lines.append(
-                        f"  Schematron: вне проверок РЭМД — {len(gaps)}")
-                    for f in gaps[:max_failures]:
+                        f"  Schematron: вне обязательности или пропущено "
+                        f"при регистрации — {len(flagged)}")
+                    for f in flagged[:max_failures]:
                         rid = f" [{f.rule_id}]" if f.rule_id else ""
                         loc = f"строка {f.line}" if f.line else ""
                         lines.append(f"    - #{f.assert_index}{rid} "
                                      f"({loc}): {f.message}")
                 else:
                     lines.append(
-                        "  Schematron: нарушений вне проверок РЭМД нет")
+                        "  Schematron: нарушений вне обязательности нет")
             elif r.sch_failures:
-                suffix = (f", вне проверок РЭМД — {len(gaps)}"
-                          if gaps else "")
+                parts = []
+                if non_mandatory:
+                    parts.append(f"вне обязательности — {len(non_mandatory)}")
+                if missed:
+                    parts.append(
+                        f"пропущено при регистрации — {len(missed)}")
+                suffix = ", " + ", ".join(parts) if parts else ""
                 lines.append(
                     f"  Schematron: нарушений — {len(r.sch_failures)} "
                     f"из {st['checks']} проверок{suffix}")
                 for f in r.sch_failures[:max_failures]:
                     rid = f" [{f.rule_id}]" if f.rule_id else ""
-                    gap = " (не ловит РЭМД)" if f.remd_gap else ""
                     loc = f"строка {f.line}" if f.line else ""
-                    lines.append(f"    - #{f.assert_index}{rid}{gap} "
+                    lines.append(f"    - #{f.assert_index}{rid}{_labels(f)} "
                                  f"({loc}): {f.message}")
                 if len(r.sch_failures) > max_failures:
                     lines.append(
@@ -76,13 +98,15 @@ def render_text(results, show_stats: bool = False, max_failures: int = 50,
                 lines.append(
                     f"  Schematron: OK ({st['checks']} проверок, "
                     f"{st['rules']} правил)")
-            if gaps and not gaps_only and r.sch_failures:
-                nums = ", ".join(
-                    f"#{f.assert_index}" + (f" [{f.rule_id}]" if f.rule_id else "")
-                    for f in gaps)
-                lines.append(
-                    f"  Вне проверок регистрации в РЭМД "
-                    f"(журнал наблюдений): {len(gaps)} — {nums}")
+            if not flagged_only and r.sch_failures:
+                if non_mandatory:
+                    lines.append(
+                        f"  Не обязательность (оценка по формулировке): "
+                        f"{len(non_mandatory)} — {_refs(non_mandatory)}")
+                if missed:
+                    lines.append(
+                        f"  Пропущено при регистрации (журнал): "
+                        f"{len(missed)} — {_refs(missed)}")
         elif "schematron" in r.skipped:
             lines.append("  Schematron: пропущено (--no-schematron)")
         if r.coverage_errors:
@@ -118,11 +142,13 @@ def render_json(results) -> str:
                     "message": f.message,
                     "context": f.context,
                     "line": f.line,
-                    "remd_gap": f.remd_gap,
+                    "mandatory": f.mandatory,
+                    "registration_missed": f.registration_missed,
                 } for f in r.sch_failures],
             },
             "coverage_ok": r.coverage_ok,
-            "remd_gap_count": len(r.remd_gap_failures),
+            "non_mandatory_count": len(r.non_mandatory_failures),
+            "registration_missed_count": len(r.registration_missed_failures),
             "skipped": r.skipped,
         })
     return json.dumps(payload, ensure_ascii=False, indent=2)
@@ -184,17 +210,21 @@ def render_sarif(results) -> str:
                 "fullDescription": {"text": f.message},
                 "helpUri": REPO_URL,
                 "properties": {
-                    "tags": ["schematron"] + (
-                        ["remd-gap"] if f.remd_gap else []),
+                    "tags": (["schematron"]
+                             + ([] if f.mandatory else ["not-mandatory"])
+                             + (["registration-missed"]
+                                if f.registration_missed else [])),
                     "semdRuleId": f.rule_id,
-                    "remdGap": f.remd_gap,
+                    "mandatory": f.mandatory,
+                    "registrationMissed": f.registration_missed,
                     "problem.severity": "error"},
             })
             runs_results.append({
                 "ruleId": rid,
                 "level": "error",
                 "message": {"text": f.message},
-                "properties": {"remdGap": f.remd_gap},
+                "properties": {"mandatory": f.mandatory,
+                               "registrationMissed": f.registration_missed},
                 "locations": [{
                     "physicalLocation": {
                         "artifactLocation": {"uri": uri},

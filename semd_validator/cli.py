@@ -30,10 +30,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-failures", type=int, default=None, metavar="N",
                    help="ограничить число показываемых нарушений schematron "
                         "на файл в текстовом отчёте (json/sarif всегда полные)")
-    p.add_argument("--remd-gaps-only", action="store_true",
-                   help="показать только нарушения из правил, которые "
-                        "не выявила регистрация в РЭМД (журнал наблюдений); "
-                        "код возврата считается по ним")
+    p.add_argument("--not-mandatory", "--remd-gaps-only",
+                   dest="not_mandatory", action="store_true",
+                   help="показать только нарушения вне обязательности и "
+                        "подтверждённо пропущенные при регистрации "
+                        "(--remd-gaps-only — устаревший синоним)")
     p.add_argument("--stats", action="store_true",
                    help="показывать статистику прогона (text)")
     p.add_argument("--quiet", "-q", action="store_true",
@@ -58,8 +59,8 @@ def main(argv=None) -> int:
             use_schematron=not args.no_schematron,
         )
         results.append(r)
-        if args.remd_gaps_only:
-            if r.remd_gap_failures:
+        if args.not_mandatory:
+            if r.flagged_failures:
                 exit_code = 1
         else:
             if not r.ok:
@@ -76,7 +77,7 @@ def main(argv=None) -> int:
         else:
             print(render_text(results, show_stats=args.stats,
                               max_failures=args.max_failures or 50,
-                              gaps_only=args.remd_gaps_only))
+                              flagged_only=args.not_mandatory))
     return exit_code
 
 
