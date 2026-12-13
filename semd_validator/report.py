@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import json
+from urllib.parse import quote
 
 from . import __version__
 
 
 REPO_URL = "https://github.com/iamrasch/semd-validator"
+
+
+def _uri(path: str) -> str:
+    """SARIF artifactLocation.uri: прямой слэш и percent-encoding."""
+    return quote(str(path).replace("\\", "/"), safe="/")
 
 
 def render_text(results, show_stats: bool = False, max_failures: int = 50,
@@ -79,7 +85,7 @@ def render_text(results, show_stats: bool = False, max_failures: int = 50,
                     f"(журнал наблюдений): {len(gaps)} — {nums}")
         elif "schematron" in r.skipped:
             lines.append("  Schematron: пропущено (--no-schematron)")
-        if r.coverage_errors and not gaps_only:
+        if r.coverage_errors:
             lines.append(
                 f"  ВНИМАНИЕ: движок не вычислил {r.coverage_errors} "
                 f"правил(а) — вердикт неполный (см. --stats)")
@@ -130,7 +136,7 @@ def render_sarif(results) -> str:
     rules = {}
     runs_results = []
     for r in results:
-        uri = r.path
+        uri = _uri(r.path)
         if r.parse_error:
             rid = "SEMD-PARSE"
             rules.setdefault(rid, {
@@ -151,10 +157,10 @@ def render_sarif(results) -> str:
             })
             continue
         for err in r.xsd_errors:
-            rid = "SEMD-XSD"
+            rid = f"SEMD-{r.doc_type}-XSD"
             rules.setdefault(rid, {
                 "id": rid,
-                "name": "XsdValidationError",
+                "name": f"XsdValidationError{r.doc_type}",
                 "shortDescription": {
                     "text": f"Нарушение XSD-схемы СЭМД {r.doc_type}"},
             })
@@ -170,10 +176,10 @@ def render_sarif(results) -> str:
                 }],
             })
         for f in r.sch_failures:
-            rid = f"SEMD-SCH-{f.assert_index:04d}"
+            rid = f"SEMD-{r.doc_type}-SCH-{f.assert_index:04d}"
             rules.setdefault(rid, {
                 "id": rid,
-                "name": f"SchematronAssert{f.assert_index}",
+                "name": f"Schematron{r.doc_type}Assert{f.assert_index}",
                 "shortDescription": {"text": f.message[:400]},
                 "fullDescription": {"text": f.message},
                 "helpUri": REPO_URL,
@@ -193,6 +199,30 @@ def render_sarif(results) -> str:
                     "physicalLocation": {
                         "artifactLocation": {"uri": uri},
                         "region": {"startLine": f.line or 1},
+                    },
+                }],
+            })
+        if r.coverage_errors:
+            rid = "SEMD-COVERAGE"
+            rules.setdefault(rid, {
+                "id": rid,
+                "name": "CoverageIncomplete",
+                "shortDescription": {
+                    "text": "Движок не вычислил часть правил"},
+                "helpUri": REPO_URL,
+                "properties": {"tags": ["schematron"],
+                               "problem.severity": "warning"},
+            })
+            runs_results.append({
+                "ruleId": rid,
+                "level": "warning",
+                "message": {"text": (
+                    f"Движок не вычислил {r.coverage_errors} проверок — "
+                    "вердикт неполный")},
+                "locations": [{
+                    "physicalLocation": {
+                        "artifactLocation": {"uri": uri},
+                        "region": {"startLine": 1},
                     },
                 }],
             })

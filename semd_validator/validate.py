@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import threading
 from dataclasses import dataclass, field
-from functools import lru_cache
 from pathlib import Path
 
 from lxml import etree
@@ -93,25 +92,36 @@ def _schematron_for(doc_type: str):
 
 
 _REMD_GAPS = DATA_DIR / "remd_gaps.json"
+_gaps_lock = threading.Lock()
+_gaps_cache = {"mtime": None, "gaps": ()}
 
 
-@lru_cache(maxsize=1)
 def remd_gaps() -> tuple:
     """Правила, нарушения которых регистрация в РЭМД не выявила.
 
     Список ведётся по журналу наблюдений (data/remd_gaps.json), это не
-    официальный перечень проверок РЭМД.
+    официальный перечень проверок РЭМД. Файл перечитывается при
+    изменении mtime, чтобы правка не требовала перезапуска сервиса.
     """
     try:
-        payload = json.loads(_REMD_GAPS.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        mtime = _REMD_GAPS.stat().st_mtime
+    except OSError:
         return ()
-    gaps = []
-    for item in payload.get("gaps", []):
-        rule_id = (item.get("rule_id") or "").strip()
-        if rule_id:
-            gaps.append((rule_id, item.get("message_contains") or ""))
-    return tuple(gaps)
+    with _gaps_lock:
+        if _gaps_cache["mtime"] == mtime:
+            return _gaps_cache["gaps"]
+        try:
+            payload = json.loads(_REMD_GAPS.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return ()
+        gaps = []
+        for item in payload.get("gaps", []):
+            rule_id = (item.get("rule_id") or "").strip()
+            if rule_id:
+                gaps.append((rule_id, item.get("message_contains") or ""))
+        _gaps_cache["mtime"] = mtime
+        _gaps_cache["gaps"] = tuple(gaps)
+        return _gaps_cache["gaps"]
 
 
 def _mark_remd_gaps(failures) -> None:
@@ -132,7 +142,8 @@ def detect_type(root) -> tuple[str | None, str]:
         for code, info in SEMDS.items():
             if root_attr == info["template_id"]:
                 return code, "templateId"
-    for code_el in root.iter(f"{{{CDA_NS}}}code"):
+    code_el = root.find(f"{{{CDA_NS}}}code")
+    if code_el is not None:
         code_attr = (code_el.get("code") or "").strip()
         if code_attr in SEMDS:
             return code_attr, "code"

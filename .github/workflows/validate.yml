@@ -32,7 +32,8 @@ jobs:
           INPUT_FORMAT: ${{ inputs.format }}
         run: |
           set -euo pipefail
-          shopt -s globstar nullglob
+          shopt -s nullglob
+          shopt -s globstar 2>/dev/null || true
           read -r -a patterns <<< "${INPUT_PATHS}"
           files=()
           for pattern in "${patterns[@]}"; do

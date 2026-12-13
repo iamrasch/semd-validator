@@ -176,7 +176,7 @@ def test_cli_sarif_output(capsys, tmp_path):
     rules = {r["id"] for r in sarif["runs"][0]["tool"]["driver"]["rules"]}
     results = sarif["runs"][0]["results"]
     assert all(r["ruleId"] in rules for r in results)
-    assert any(r["ruleId"].startswith("SEMD-SCH") for r in results)
+    assert any("-SCH-" in r["ruleId"] for r in results)
 
 
 def test_cli_max_failures_keeps_text_only(capsys):

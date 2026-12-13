@@ -89,7 +89,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: iamrasch/semd-validator@v0.1.1
+      - uses: iamrasch/semd-validator@v0.1.2
         with:
           sarif-output: semd.sarif
       - uses: github/codeql-action/upload-sarif@v3
@@ -133,10 +133,18 @@ Windows-стиле (`coreschemas\...`) заменяются на прямые �
 ## Ограничения
 
 - Движок XPath покрывает подмножество, которое встречается в
-  официальных правилах. Если в новой редакции появится неподдерживаемая
-  конструкция, валидатор не промолчит: такие правила считаются
-  невычисленными, в отчёте появляется предупреждение, а код возврата
-  становится `3` (в JSON — `coverage_ok: false`).
+  официальных правилах: пути и оси `child`/`descendant-or-self`/
+  `attribute`/`parent`, предикаты (включая позиционные и числовые),
+  union, `*`, `@*`, сравнения (`= != < <= > >=`), `and/or/not`,
+  `if/then/else`, `count/exists/string-length/substring/matches/
+  number/string/last/position`, арифметика. Позиционные предикаты
+  считаются по каждому родителю, как в XPath. Не поддерживаются
+  `contains()`, `starts-with()`, `normalize-space()`, `local-name()`,
+  `text()`, `sum()`, `tokenize()` и явные оси вида `descendant::`.
+  Если в новой редакции появится такая конструкция, валидатор не
+  промолчит: правило считается невычисленным, в отчёте появляется
+  предупреждение, а код возврата становится `3` (в JSON —
+  `coverage_ok: false`, в SARIF — результат `SEMD-COVERAGE`).
 - Схемы и правила привязаны к редакциям 1 комплектов 262/282; при
   выходе новых редакций данные обновляются через
   `scripts/prepare_data.py`.
