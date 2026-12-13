@@ -37,7 +37,8 @@ runs:
         INPUT_PATHS: ${{ inputs.paths }}
       run: |
         set -euo pipefail
-        shopt -s globstar nullglob
+        shopt -s nullglob
+        shopt -s globstar 2>/dev/null || true
         files=()
         if [ -n "${INPUT_PATHS}" ]; then
           read -r -a patterns <<< "${INPUT_PATHS}"
@@ -73,8 +74,8 @@ runs:
           files+=("$path")
         done < "$RUNNER_TEMP/semd-files"
         read -r -a extra <<< "${INPUT_ARGS}"
-        semd-validate "${files[@]}" --format sarif \
-          ${extra[@]+"${extra[@]}"} \
+        semd-validate --format sarif \
+          ${extra[@]+"${extra[@]}"} -- "${files[@]}" \
           > "${SARIF_OUTPUT}" || true
     - name: Validate
       shell: bash
@@ -88,5 +89,5 @@ runs:
           files+=("$path")
         done < "$RUNNER_TEMP/semd-files"
         read -r -a extra <<< "${INPUT_ARGS}"
-        semd-validate "${files[@]}" --format "${INPUT_FORMAT}" \
-          ${extra[@]+"${extra[@]}"}
+        semd-validate --format "${INPUT_FORMAT}" \
+          ${extra[@]+"${extra[@]}"} -- "${files[@]}"

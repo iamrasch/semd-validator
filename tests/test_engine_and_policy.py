@@ -198,3 +198,120 @@ def test_max_failures_truncates_text_only():
     r.sch_failures = [Failure(i, "R", "m", "ctx", 1) for i in range(1, 4)]
     assert "и ещё 2" in report.render_text([r], max_failures=1)
     assert report.render_json([r]).count('"assert_index"') == 3
+
+
+# ---------------------------------------------------------------------------
+# Позиционные предикаты, union, оси — регрессии из второго ревью
+# ---------------------------------------------------------------------------
+
+def _tree(xml: str):
+    return etree.fromstring(f'<r xmlns="{E.CDA_NS}">{xml}</r>')
+
+
+def _nodes(expr, root):
+    return E.evaluate_path(E.parse(expr, {}), [root])
+
+
+def test_positional_predicates_are_per_parent():
+    root = _tree('<a><b n="1"/><b n="2"/></a>'
+                 '<a><b n="3"/><b n="4"/></a>')
+    assert len(_nodes("a/b[1]", root)) == 2
+    assert len(_nodes("a/b[last()]", root)) == 2
+    assert len(_nodes("a/b[position()=2]", root)) == 2
+    assert len(_nodes("//b[1]", root)) == 2
+
+
+def test_numeric_predicates_compare_to_position():
+    root = _tree('<a><b n="1"/><b n="2"/></a>'
+                 '<a><b n="3"/><b n="4"/></a>')
+    assert len(_nodes("a/b[last()-1]", root)) == 2
+    assert len(_nodes("a/b[2.5]", root)) == 0
+    assert len(_nodes("a/b[0]", root)) == 0
+
+
+def test_descendant_axis_excludes_self():
+    root = _tree('<a><a/></a>')
+    assert len(_nodes("a//a", root)) == 1
+    assert len(_nodes("//a", root)) == 2
+
+
+def test_union_and_parent_are_deduplicated():
+    root = _tree('<a><b/></a><a><b/></a>')
+    assert len(_nodes("a|a", root)) == 2
+    assert len(_nodes("a/b|a/b", root)) == 2
+    assert len(_nodes("a/b/..", root)) == 2
+
+
+def test_wildcards_ignore_comments_and_pis():
+    root = _tree('<!--c--><a x="1"/><b/><?pi x?>')
+    # //* — абсолютный путь от корня документа: r, a, b (без комментариев)
+    assert len(_nodes("//*", root)) == 3
+    assert len(_nodes("*", root)) == 2
+    a = root.find(f"{NS}a")
+    assert E.node_string_value(_eval("count(@*)", [a])[0]) == "1"
+
+
+def test_single_comparison_operators():
+    root = _tree('<b n="5"/>')
+    assert len(_nodes("b[@n < 6]", root)) == 1
+    assert len(_nodes("b[@n > 6]", root)) == 0
+    assert E.truthy(_eval("2 < 3", [])) is True
+
+
+def test_matches_flags_and_invalid_regex():
+    assert E.truthy(_eval("matches('ABC', 'b', 'i')", [])) is True
+    with pytest.raises(RuntimeError):
+        _eval("matches('x', '[')", [])
+    root = _tree('<b p="b"/>')
+    assert E.truthy(_eval("matches('abc', @p)", [root.find(f"{NS}b")])) is True
+
+
+def test_division_by_zero_is_infinity():
+    assert _eval("1 div 0", [])[0][1] == float("inf")
+    assert _eval("0 div 0", [])[0][1] != _eval("0 div 0", [])[0][1]
+
+
+def test_remd_gaps_reloads_on_mtime(tmp_path, monkeypatch):
+    path = tmp_path / "gaps.json"
+    path.write_text('{"gaps": []}', encoding="utf-8")
+    monkeypatch.setattr(validate_mod, "_REMD_GAPS", path)
+    assert validate_mod.remd_gaps() == ()
+    path.write_text('{"gaps": [{"rule_id": "У1-1"}]}', encoding="utf-8")
+    import os
+    os.utime(path, (path.stat().st_atime + 5, path.stat().st_mtime + 5))
+    assert validate_mod.remd_gaps() == (("У1-1", ""),)
+
+
+def test_remd_gaps_only_exit_code(capsys):
+    demo = DATA.parents[1] / "demo" / "10_invalid_missing_realm_code.xml"
+    assert cli.main([str(demo), "--remd-gaps-only", "--quiet"]) == 0
+
+
+def test_max_failures_zero_is_rejected(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["x.xml", "--max-failures", "0"])
+    assert exc.value.code == 2
+
+
+def test_detect_type_ignores_nested_code(tmp_path):
+    doc = (f'<ClinicalDocument xmlns="{E.CDA_NS}">'
+           '<component><code code="262"/></component></ClinicalDocument>')
+    path = tmp_path / "nested.xml"
+    path.write_text(doc, encoding="utf-8")
+    r = validate_file(path, use_xsd=False, use_schematron=False)
+    assert r.parse_error and "определить" in r.parse_error
+
+
+def test_sarif_coverage_notification_and_type_ids():
+    r262 = FileResult(path="a.xml", doc_type="262", coverage_errors=1)
+    r262.sch_stats = {"parse_errors": 1, "assert_errors": 0}
+    r262.sch_failures = [Failure(2, "У1-1", "m", "ctx", 1)]
+    r282 = FileResult(path="b.xml", doc_type="282")
+    r282.sch_failures = [Failure(2, "У1-1", "m", "ctx", 1)]
+    import json
+    sarif = json.loads(report.render_sarif([r262, r282]))
+    run = sarif["runs"][0]
+    ids = [rule["id"] for rule in run["tool"]["driver"]["rules"]]
+    assert "SEMD-262-SCH-0002" in ids and "SEMD-282-SCH-0002" in ids
+    assert any(res["ruleId"] == "SEMD-COVERAGE" for res in run["results"])
+    assert any(res["level"] == "warning" for res in run["results"])

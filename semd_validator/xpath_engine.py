@@ -62,6 +62,8 @@ def num_to_string(v: float) -> str:
 
 def to_number(node) -> float:
     s = node_string_value(node).strip()
+    if not _NUM_RE.match(s):
+        return float("nan")
     try:
         return float(s)
     except ValueError:
@@ -70,7 +72,7 @@ def to_number(node) -> float:
 
 def _xpath_round(v: float) -> float:
     """round() по XPath: половина округляется вверх, NaN остаётся NaN."""
-    if v != v:
+    if v != v or math.isinf(v):
         return v
     return math.floor(v + 0.5)
 
@@ -122,14 +124,15 @@ def _compare(op: str, left, right) -> bool:
         return any(_values_equal(a, b) for a in left for b in right)
     if op == "!=":
         return any(not _values_equal(a, b) for a in left for b in right)
-    na, nb = to_number(left[0]), to_number(right[0])
-    if na == na and nb == nb:
-        x, y = na, nb
-    else:
-        x, y = node_string_value(left[0]), node_string_value(right[0])
-    return {
-        "<": x < y, "<=": x <= y, ">": x > y, ">=": x >= y,
-    }[op]
+    for a in left:
+        for b in right:
+            na, nb = to_number(a), to_number(b)
+            x, y = ((na, nb) if na == na and nb == nb
+                    else (node_string_value(a), node_string_value(b)))
+            if {"<": x < y, "<=": x <= y,
+                ">": x > y, ">=": x >= y}[op]:
+                return True
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -138,11 +141,11 @@ def _compare(op: str, left, right) -> bool:
 
 _TOKEN_RE = re.compile(r"""
     (?P<ws>\s+)
-  | (?P<string>'[^']*')
-  | (?P<atname>@[A-Za-z_][\w.-]*(?::[A-Za-z_][\w.-]*)?)
+  | (?P<string>"[^"]*"|'[^']*')
+  | (?P<atname>@(?:[A-Za-z_][\w.-]*(?::[A-Za-z_][\w.-]*)?|\*))
   | (?P<name>[A-Za-z_][\w.-]*(?::[A-Za-z_][\w.-]*)?)
   | (?P<number>\d+(?:\.\d*)?)
-  | (?P<op>::|[!=<>]=|[-+*/|(),\[\.\]=])
+  | (?P<op>::|[!=<>]=|[-+*/|(),\[\].<>=])
 """, re.VERBOSE)
 
 
@@ -415,6 +418,8 @@ class Parser:
             return self.parse_path()
         if tok.kind == "atname":
             return self.parse_path()
+        if tok.kind == "op" and tok.value == "*":
+            return self.parse_path()
         if tok.kind == "name":
             if tok.value in ("not", "if") and self._peek_is_op("("):
                 self.next()
@@ -460,7 +465,10 @@ class Parser:
                 # контекст "/" — узел документа
                 return Path([], absolute=True)
             if self.accept("op", "/"):
-                first = self._parse_step("descendant-or-self")
+                # //x — это /descendant-or-self::node()/child::x
+                first = PathStep("descendant-or-self", None)
+                steps = [first, self._parse_step("child")]
+                return self._parse_path_rest(Path(steps, absolute=absolute))
             else:
                 first = self._parse_step("child")
         else:
@@ -473,7 +481,8 @@ class Parser:
             if tok and tok.kind == "op" and tok.value == "/":
                 self.next()
                 if self.accept("op", "/"):
-                    path.steps.append(self._parse_step("descendant-or-self"))
+                    path.steps.append(PathStep("descendant-or-self", None))
+                    path.steps.append(self._parse_step("child"))
                 else:
                     path.steps.append(self._parse_step("child"))
             elif tok and tok.kind == "op" and tok.value == "|":
@@ -488,7 +497,10 @@ class Parser:
             raise SyntaxError("xpath: неожиданный конец пути")
         if tok.kind == "atname":
             self.next()
-            step = PathStep("attribute", self.resolve_attr_name(tok.value[1:]))
+            raw = tok.value[1:]
+            step = PathStep(
+                "attribute",
+                None if raw == "*" else self.resolve_attr_name(raw))
             step.predicates = self._parse_predicates()
             return step
         if tok.kind == "op" and tok.value == "*":
@@ -595,7 +607,11 @@ def evaluate(expr, context_nodes, position=1, last=None):
         if expr.op == "*":
             return [("n", a * b)]
         if expr.op == "div":
-            return [("n", a / b if b != 0 else float("nan"))]
+            if b == 0:
+                if a == 0 or a != a:
+                    return [("n", float("nan"))]
+                return [("n", math.copysign(float("inf"), a))]
+            return [("n", a / b)]
         if expr.op == "mod":
             return [("n", math.fmod(a, b) if b != 0 else float("nan"))]
         raise RuntimeError(f"xpath: неизвестная арифметика {expr.op}")
@@ -609,8 +625,9 @@ def evaluate(expr, context_nodes, position=1, last=None):
 def evaluate_path(path, context_nodes):
     """Вычисляет путь по дереву lxml; возвращает список узлов."""
     if isinstance(path, Union):
-        return (evaluate_path(path.left, context_nodes)
-                + evaluate_path(path.right, context_nodes))
+        return _document_order(_dedupe(
+            evaluate_path(path.left, context_nodes)
+            + evaluate_path(path.right, context_nodes)))
     if path.absolute:
         # Абсолютный путь отсчитывается от корня документа, а не от
         # контекстного узла (иначе //x внутри assert ищет в поддереве).
@@ -628,13 +645,39 @@ def evaluate_path(path, context_nodes):
 
     for step in path.steps:
         current = _apply_step(step, current)
-        for pred in step.predicates:
-            current = _apply_predicate(current, pred)
     return current
 
 
 def _element_of(node):
     return node[1] if isinstance(node, tuple) else node
+
+
+def _dedupe(nodes):
+    """Убирает повторы (узлы сравниваются по идентичности)."""
+    seen = set()
+    out = []
+    for node in nodes:
+        if isinstance(node, tuple):
+            key = ("a", id(node[1]), node[2])
+        else:
+            key = ("e", id(node))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(node)
+    return out
+
+
+def _document_order(nodes):
+    """Сортирует узлы в порядке документа (для union и parent)."""
+    if len(nodes) < 2:
+        return nodes
+    el = _element_of(nodes[0])
+    tree = getattr(el, "getroottree", lambda: None)()
+    if tree is None:
+        return nodes
+    index = {id(e): i for i, e in enumerate(tree.getroot().iter())}
+    return sorted(nodes, key=lambda n: index.get(id(_element_of(n)), -1))
 
 
 class DocRoot:
@@ -666,15 +709,19 @@ class DocRoot:
 
 
 def _match_name(node, name):
-    if name is None:
-        return True
-    uri, local = name
     if isinstance(node, tuple):  # атрибут
+        if name is None:
+            return True
+        uri, local = name
         key = f"{{{uri}}}{local}" if uri else local
         return node[2] == key
-    tag = node.tag
-    if tag is None:  # виртуальный узел (корень документа)
+    tag = getattr(node, "tag", None)
+    if name is None:
+        # node(): элементы, а также узел документа; комментарии и PI — нет
+        return tag is None or isinstance(tag, str)
+    if not isinstance(tag, str):
         return False
+    uri, local = name
     if uri:
         return tag == f"{{{uri}}}{local}"
     return tag == local and not tag.startswith("{")
@@ -682,58 +729,65 @@ def _match_name(node, name):
 
 def _apply_step(step: PathStep, nodes):
     out = []
-    if step.axis == "attribute":
-        for node in nodes:
-            el = _element_of(node)
-            if not hasattr(el, "attrib"):
-                continue
-            for attr in el.attrib:
-                cand = ("a", el, attr)
-                if _match_name(cand, step.name):
-                    out.append(cand)
-        return out
-    if step.axis == "self":
-        for node in nodes:
-            if isinstance(node, tuple):
-                out.append(node)
-            elif getattr(node, "tag", None) is not None:
-                out.append(node)
-        return out
-    if step.axis == "parent":
-        for node in nodes:
-            el = _element_of(node)
-            parent = el.getparent() if hasattr(el, "getparent") else None
-            if parent is not None and _match_name(parent, step.name):
-                out.append(parent)
-        return out
     for node in nodes:
-        el = _element_of(node)
-        if not hasattr(el, "iter"):
-            continue
-        if step.axis == "child":
-            candidates = list(el)
-        else:  # descendant-or-self
-            # iter() уже включает сам узел
-            candidates = list(el.iter())
-        for cand in candidates:
-            if _match_name(cand, step.name):
-                out.append(cand)
+        matched = _axis(step.axis, step.name, node)
+        for pred in step.predicates:
+            matched = _apply_predicate(matched, pred)
+        out.extend(matched)
+    out = _dedupe(out)
+    if step.axis == "parent":
+        out = _document_order(out)
     return out
 
 
+def _axis(axis, name, node):
+    """Результат одного шага оси для одного контекстного узла."""
+    if axis == "attribute":
+        el = _element_of(node)
+        if not hasattr(el, "attrib"):
+            return []
+        items = [("a", el, key) for key in el.attrib]
+        return [x for x in items if _match_name(x, name)]
+    if axis == "self":
+        return [node] if _match_name(node, name) else []
+    if axis == "parent":
+        el = _element_of(node)
+        parent = el.getparent() if hasattr(el, "getparent") else None
+        if parent is None:
+            return []
+        return [parent] if _match_name(parent, name) else []
+
+    el = _element_of(node)
+    if axis == "child":
+        try:
+            candidates = list(el)
+        except TypeError:
+            return []
+    else:  # descendant-or-self
+        if isinstance(el, DocRoot):
+            candidates = [el] + list(el.iter())
+        elif hasattr(el, "iter"):
+            candidates = list(el.iter())  # iter() уже включает сам узел
+        else:
+            candidates = [el]
+    return [c for c in candidates if _match_name(c, name)]
+
+
 def _apply_predicate(nodes, pred):
-    # позиционный целочисленный предикат: [N]
-    if (isinstance(pred, Literal) and pred.kind == "n"
-            and pred.value == int(pred.value)):
-        idx = int(pred.value)
-        if 1 <= idx <= len(nodes):
-            return [nodes[idx - 1]]
-        return []
-    if isinstance(pred, Call) and pred.name == "last" and not pred.args:
-        return nodes[-1:] if nodes else []
+    """Предикат применяется к списку узлов одного родителя.
+
+    Числовой результат сравнивается с позицией (XPath), иначе —
+    эффективное булево значение.
+    """
     out = []
+    total = len(nodes)
     for i, node in enumerate(nodes, 1):
-        if truthy(evaluate(pred, [node], position=i, last=len(nodes))):
+        seq = evaluate(pred, [node], position=i, last=total)
+        if len(seq) == 1 and isinstance(seq[0], tuple) and seq[0][0] == "n":
+            ok = seq[0][1] == i
+        else:
+            ok = truthy(seq)
+        if ok:
             out.append(node)
     return out
 
@@ -770,13 +824,30 @@ def _eval_call(call: Call, context_nodes, position, last):
     if name == "matches":
         val = evaluate(call.args[0], context_nodes, position, last)
         s = seq_string_value(val)
-        pattern = (call.args[1].value
-                   if isinstance(call.args[1], Literal) else "")
+        pat_seq = evaluate(call.args[1], context_nodes, position, last)
+        pattern = seq_string_value(pat_seq)
+        flags = 0
+        if len(call.args) > 2:
+            flag_text = seq_string_value(evaluate(
+                call.args[2], context_nodes, position, last))
+            if "i" in flag_text:
+                flags |= re.IGNORECASE
+            if "m" in flag_text:
+                flags |= re.MULTILINE
+            if "s" in flag_text:
+                flags |= re.DOTALL
+            if "x" in flag_text:
+                flags |= re.VERBOSE
+            if "q" in flag_text:
+                pattern = re.escape(pattern)
+        if not (flags & re.VERBOSE):  # в XPath-шаблоне $ — конец строки
+            pattern = pattern.replace("\\$", "\x00").replace("$", "\\Z") \
+                             .replace("\x00", "\\$")
         try:
             # fn:matches — поиск подстроки, а не полное совпадение
-            return [("b", re.search(pattern, s) is not None)]
+            return [("b", re.search(pattern, s, flags) is not None)]
         except re.error:
-            return [("b", False)]
+            raise RuntimeError(f"xpath: некорректный regex {pattern!r}")
     if name == "last":
         return [("n", float(last))]
     if name == "position":

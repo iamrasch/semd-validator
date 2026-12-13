@@ -32,7 +32,8 @@ def build_parser() -> argparse.ArgumentParser:
                         "на файл в текстовом отчёте (json/sarif всегда полные)")
     p.add_argument("--remd-gaps-only", action="store_true",
                    help="показать только нарушения из правил, которые "
-                        "не выявила регистрация в РЭМД (журнал наблюдений)")
+                        "не выявила регистрация в РЭМД (журнал наблюдений); "
+                        "код возврата считается по ним")
     p.add_argument("--stats", action="store_true",
                    help="показывать статистику прогона (text)")
     p.add_argument("--quiet", "-q", action="store_true",
@@ -43,7 +44,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.max_failures is not None and args.max_failures < 1:
+        parser.error("--max-failures должен быть >= 1")
     results = []
     exit_code = 0
     for path in args.files:
@@ -54,12 +58,16 @@ def main(argv=None) -> int:
             use_schematron=not args.no_schematron,
         )
         results.append(r)
-        if not r.ok:
-            exit_code = 1
-        elif not r.coverage_ok and exit_code == 0:
-            # нарушения не найдены, но движок не покрыл часть правил:
-            # «валидно» утверждать нельзя
-            exit_code = 3
+        if args.remd_gaps_only:
+            if r.remd_gap_failures:
+                exit_code = 1
+        else:
+            if not r.ok:
+                exit_code = 1
+            elif not r.coverage_ok and exit_code == 0:
+                # нарушения не найдены, но движок не покрыл часть правил:
+                # «валидно» утверждать нельзя
+                exit_code = 3
     if not args.quiet:
         if args.format == "json":
             print(render_json(results))

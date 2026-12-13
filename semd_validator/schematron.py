@@ -27,10 +27,17 @@ class Assert:
     rule_id: str = ""
     _namespaces: dict = field(default_factory=dict, repr=False)
     _ast: object = field(default=None, repr=False)
+    _ast_error: object = field(default=None, repr=False)
 
     def ast(self):
+        if self._ast_error is not None:
+            raise self._ast_error
         if self._ast is None:
-            self._ast = xpath_engine.parse(self.test, self._namespaces)
+            try:
+                self._ast = xpath_engine.parse(self.test, self._namespaces)
+            except SyntaxError as exc:
+                self._ast_error = exc
+                raise
         return self._ast
 
 
@@ -125,6 +132,7 @@ def run(root_element, schematron: Schematron, max_failures: int | None = None):
              "assert_errors": 0,
              "checks": 0}
     ctx_root = xpath_engine.DocRoot(root_element)
+    failed_asserts = set()
     for rule in schematron.rules:
         try:
             ctx_nodes = xpath_engine.evaluate_path(
@@ -144,7 +152,9 @@ def run(root_element, schematron: Schematron, max_failures: int | None = None):
                     ok = xpath_engine.truthy(
                         xpath_engine.evaluate(a.ast(), [el]))
                 except Exception:
-                    stats["assert_errors"] += 1
+                    if a.index not in failed_asserts:
+                        stats["assert_errors"] += 1
+                        failed_asserts.add(a.index)
                     ok = True  # нераспознанное выражение не считаем ошибкой
                 if not ok:
                     failures.append(Failure(
