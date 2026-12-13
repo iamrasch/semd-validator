@@ -1,0 +1,269 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Схема разработана Управлением актуализации и модернизации руководств по структурированным электронным медицинским документам (СЭМД) 2024 -->
+<!-- Включены элементы разработанные Health Level Seven -->
+<xsd:schema xmlns="urn:hl7-org:v3" xmlns:address="urn:hl7-ru:address" xmlns:fias="urn:hl7-ru:fias" xmlns:identity="urn:hl7-ru:identity" elementFormDefault="qualified" targetNamespace="urn:hl7-org:v3" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <xsd:import schemaLocation="fias.xsd" namespace="urn:hl7-ru:fias" />
+  <xsd:import schemaLocation="address.xsd" namespace="urn:hl7-ru:address" />
+  <xsd:import schemaLocation="identity.xsd" namespace="urn:hl7-ru:identity" />
+  <xsd:include schemaLocation="coreschemas/datatypes.xsd" />
+  <xsd:include schemaLocation="coreschemas/voc.xsd" />
+  <xsd:include schemaLocation="coreschemas/NarrativeBlock.xsd" />
+  <xsd:complexType name="POCD_MT000040.Component2">
+    <xsd:sequence>
+      <xsd:element minOccurs="1" maxOccurs="1" name="structuredBody" type="structuredBody_200" />
+    </xsd:sequence>
+    <xsd:attribute name="nullFlavor" type="NullFlavor" use="prohibited" />
+  </xsd:complexType>
+  <xsd:complexType name="structuredBody_200">
+    <xsd:sequence>
+      <xsd:element minOccurs="1" maxOccurs="4" name="component" type="component_201" />
+    </xsd:sequence>
+    <xsd:attribute name="nullFlavor" type="NullFlavor" use="prohibited" />
+  </xsd:complexType>
+  <xsd:complexType name="component_201">
+    <xsd:sequence>
+      <xsd:element minOccurs="1" maxOccurs="1" name="section" type="section_202" />
+    </xsd:sequence>
+    <xsd:attribute name="nullFlavor" type="NullFlavor" use="prohibited" />
+  </xsd:complexType>
+  <xsd:complexType name="section_202">
+    <xsd:sequence>
+      <xsd:element minOccurs="1" maxOccurs="1" name="code" type="code_203" />
+      <xsd:element minOccurs="0" maxOccurs="unbounded" name="entry" type="entry_204" />
+    </xsd:sequence>
+    <xsd:attribute name="nullFlavor" type="NullFlavor" use="prohibited" />
+  </xsd:complexType>
+  <xsd:complexType name="code_203">
+    <xsd:attribute name="code" use="required">
+      <xsd:simpleType>
+        <xsd:restriction base="cs">
+          <xsd:enumeration value="MEDDEVICE" />
+          <xsd:enumeration value="PROGRAMINFO" />
+          <xsd:enumeration value="DGN" />
+          <xsd:enumeration value="SERVICES" />
+        </xsd:restriction>
+      </xsd:simpleType>
+    </xsd:attribute>
+    <xsd:attribute name="codeSystem" use="required">
+      <xsd:simpleType>
+        <xsd:restriction base="uid">
+          <xsd:enumeration value="1.2.643.5.1.13.13.99.2.197" />
+          <xsd:enumeration value="1.2.643.5.1.13.2.1.1.1504.23" />
+        </xsd:restriction>
+      </xsd:simpleType>
+    </xsd:attribute>
+    <xsd:attribute name="codeSystemName" type="st" use="required" />
+    <xsd:attribute name="codeSystemVersion" type="st" use="required" />
+    <xsd:attribute name="displayName" type="st" use="required" />
+    <xsd:attribute name="nullFlavor" type="NullFlavor" use="prohibited" />
+  </xsd:complexType>
+  <xsd:complexType name="entry_204">
+    <xsd:sequence>
+      <xsd:choice minOccurs="1">
+        <xsd:element minOccurs="1" maxOccurs="1" name="act" type="act_241" />
+        <xsd:element minOccurs="1" maxOccurs="1" name="observation" type="observation_205" />
+      </xsd:choice>
+    </xsd:sequence>
+    <xsd:attribute name="nullFlavor" type="NullFlavor" use="prohibited" />
+  </xsd:complexType>
+  <xsd:complexType name="observation_205">
+    <xsd:sequence>
+      <xsd:element minOccurs="1" maxOccurs="1" name="code" type="code_206" />
+      <xsd:element minOccurs="0" maxOccurs="1" name="text" type="ED" />
+      <xsd:element minOccurs="0" maxOccurs="1" name="effectiveTime" type="effectiveTime_207" />
+      <xsd:element minOccurs="0" maxOccurs="1" name="value" type="ANY" />
+      <xsd:element minOccurs="0" maxOccurs="unbounded" name="entryRelationship" type="entryRelationship_209" />
+    </xsd:sequence>
+    <xsd:attribute name="nullFlavor" type="NullFlavor" use="prohibited" />
+    <xsd:attribute name="classCode" use="required">
+      <xsd:simpleType>
+        <xsd:restriction base="ActClassObservation">
+          <xsd:enumeration value="OBS" />
+        </xsd:restriction>
+      </xsd:simpleType>
+    </xsd:attribute>
+    <xsd:attribute name="moodCode" use="required">
+      <xsd:simpleType>
+        <xsd:restriction base="x_ActMoodDocumentObservation">
+          <xsd:enumeration value="EVN" />
+        </xsd:restriction>
+      </xsd:simpleType>
+    </xsd:attribute>
+  </xsd:complexType>
+  <xsd:complexType name="code_206">
+    <xsd:attribute name="code" type="cs" use="required" />
+    <xsd:attribute name="codeSystem" use="required">
+      <xsd:simpleType>
+        <xsd:restriction base="uid">
+          <xsd:enumeration value="1.2.643.5.1.13.13.99.2.166" />
+          <xsd:enumeration value="1.2.643.5.1.13.2.1.1.1504.41" />
+          <xsd:enumeration value="1.2.643.5.1.13.13.11.1077" />
+        </xsd:restriction>
+      </xsd:simpleType>
+    </xsd:attribute>
+    <xsd:attribute name="codeSystemName" type="st" use="required" />
+    <xsd:attribute name="codeSystemVersion" type="st" use="required" />
+    <xsd:attribute name="displayName" type="st" use="required" />
+    <xsd:attribute name="nullFlavor" type="NullFlavor" use="prohibited" />
+  </xsd:complexType>
+  <xsd:complexType name="effectiveTime_207">
+    <xsd:attribute name="value" type="ts" use="required" />
+    <xsd:attribute name="nullFlavor" type="NullFlavor" use="prohibited" />
+  </xsd:complexType>
+  <xsd:complexType name="entryRelationship_209">
+    <xsd:sequence>
+      <xsd:element minOccurs="1" maxOccurs="1" name="observation" type="observation_210" />
+    </xsd:sequence>
+    <xsd:attribute name="nullFlavor" type="NullFlavor" use="prohibited" />
+    <xsd:attribute name="typeCode" use="required">
+      <xsd:simpleType>
+        <xsd:restriction base="x_ActRelationshipEntryRelationship">
+          <xsd:enumeration value="COMP" />
+        </xsd:restriction>
+      </xsd:simpleType>
+    </xsd:attribute>
+  </xsd:complexType>
+  <xsd:complexType name="observation_210">
+    <xsd:sequence>
+      <xsd:element minOccurs="1" maxOccurs="1" name="code" type="code_211" />
+      <xsd:choice minOccurs="1">
+        <xsd:element minOccurs="1" maxOccurs="1" name="effectiveTime" type="effectiveTime_212" />
+        <xsd:element minOccurs="1" maxOccurs="1" name="value" type="ANY" />
+      </xsd:choice>
+    </xsd:sequence>
+    <xsd:attribute name="nullFlavor" type="NullFlavor" use="prohibited" />
+    <xsd:attribute name="classCode" use="required">
+      <xsd:simpleType>
+        <xsd:restriction base="ActClassObservation">
+          <xsd:enumeration value="OBS" />
+        </xsd:restriction>
+      </xsd:simpleType>
+    </xsd:attribute>
+    <xsd:attribute name="moodCode" use="required">
+      <xsd:simpleType>
+        <xsd:restriction base="x_ActMoodDocumentObservation">
+          <xsd:enumeration value="EVN" />
+        </xsd:restriction>
+      </xsd:simpleType>
+    </xsd:attribute>
+  </xsd:complexType>
+  <xsd:complexType name="code_211">
+    <xsd:attribute name="code" use="required">
+      <xsd:simpleType>
+        <xsd:restriction base="cs">
+          <xsd:enumeration value="12646" />
+          <xsd:enumeration value="12154" />
+        </xsd:restriction>
+      </xsd:simpleType>
+    </xsd:attribute>
+    <xsd:attribute name="codeSystem" use="required">
+      <xsd:simpleType>
+        <xsd:restriction base="uid">
+          <xsd:enumeration value="1.2.643.5.1.13.13.99.2.166" />
+          <xsd:enumeration value="1.2.643.5.1.13.2.1.1.1504.41" />
+        </xsd:restriction>
+      </xsd:simpleType>
+    </xsd:attribute>
+    <xsd:attribute name="codeSystemName" type="st" use="required" />
+    <xsd:attribute name="codeSystemVersion" type="st" use="required" />
+    <xsd:attribute name="displayName" type="st" use="required" />
+    <xsd:attribute name="nullFlavor" type="NullFlavor" use="prohibited" />
+  </xsd:complexType>
+  <xsd:complexType name="effectiveTime_212">
+    <xsd:attribute name="value" type="ts" use="required" />
+    <xsd:attribute name="nullFlavor" type="NullFlavor" use="prohibited" />
+  </xsd:complexType>
+  <xsd:complexType name="act_241">
+    <xsd:sequence>
+      <xsd:element minOccurs="1" maxOccurs="1" name="code" type="code_242" />
+      <xsd:element minOccurs="1" maxOccurs="1" name="performer" type="performer_243" />
+    </xsd:sequence>
+    <xsd:attribute name="nullFlavor" type="NullFlavor" use="prohibited" />
+    <xsd:attribute name="classCode" use="required">
+      <xsd:simpleType>
+        <xsd:restriction base="x_ActClassDocumentEntryAct">
+          <xsd:enumeration value="ACT" />
+        </xsd:restriction>
+      </xsd:simpleType>
+    </xsd:attribute>
+    <xsd:attribute name="moodCode" use="required">
+      <xsd:simpleType>
+        <xsd:restriction base="x_DocumentActMood">
+          <xsd:enumeration value="RQO" />
+        </xsd:restriction>
+      </xsd:simpleType>
+    </xsd:attribute>
+  </xsd:complexType>
+  <xsd:complexType name="code_242">
+    <xsd:attribute name="code" use="required">
+      <xsd:simpleType>
+        <xsd:restriction base="cs">
+          <xsd:enumeration value="8038" />
+        </xsd:restriction>
+      </xsd:simpleType>
+    </xsd:attribute>
+    <xsd:attribute name="codeSystem" use="required">
+      <xsd:simpleType>
+        <xsd:restriction base="uid">
+          <xsd:enumeration value="1.2.643.5.1.13.13.99.2.166" />
+          <xsd:enumeration value="1.2.643.5.1.13.2.1.1.1504.41" />
+        </xsd:restriction>
+      </xsd:simpleType>
+    </xsd:attribute>
+    <xsd:attribute name="codeSystemName" type="st" use="required" />
+    <xsd:attribute name="codeSystemVersion" type="st" use="required" />
+    <xsd:attribute name="displayName" type="st" use="required" />
+    <xsd:attribute name="nullFlavor" type="NullFlavor" use="prohibited" />
+  </xsd:complexType>
+  <xsd:complexType name="performer_243">
+    <xsd:sequence>
+      <xsd:element minOccurs="1" maxOccurs="1" name="assignedEntity" type="assignedEntity_244" />
+    </xsd:sequence>
+    <xsd:attribute name="nullFlavor" type="NullFlavor" use="prohibited" />
+  </xsd:complexType>
+  <xsd:complexType name="assignedEntity_244">
+    <xsd:sequence>
+      <xsd:element minOccurs="1" maxOccurs="1" name="id" type="id_245" />
+      <xsd:element minOccurs="1" maxOccurs="1" name="representedOrganization" type="representedOrganization_246" />
+    </xsd:sequence>
+    <xsd:attribute name="nullFlavor" type="NullFlavor" use="prohibited" />
+  </xsd:complexType>
+  <xsd:complexType name="id_245">
+    <xsd:attribute name="nullFlavor" use="optional">
+      <xsd:simpleType>
+        <xsd:restriction base="NullFlavor">
+          <xsd:enumeration value="NI" />
+        </xsd:restriction>
+      </xsd:simpleType>
+    </xsd:attribute>
+  </xsd:complexType>
+  <xsd:complexType name="representedOrganization_246">
+    <xsd:sequence>
+      <xsd:element minOccurs="1" maxOccurs="2" name="id" type="id_247" />
+      <xsd:element minOccurs="1" maxOccurs="1" ref="identity:Props" />
+      <xsd:element minOccurs="0" maxOccurs="1" ref="identity:Dept" />
+      <xsd:element minOccurs="1" maxOccurs="1" name="name" type="ON" />
+      <xsd:element minOccurs="0" maxOccurs="unbounded" name="telecom" type="telecom_256" />
+      <xsd:element minOccurs="0" maxOccurs="1" name="addr" type="AD" />
+    </xsd:sequence>
+    <xsd:attribute name="nullFlavor" type="NullFlavor" use="prohibited" />
+    <xsd:attribute name="classCode" use="required">
+      <xsd:simpleType>
+        <xsd:restriction base="EntityClassOrganization">
+          <xsd:enumeration value="ORG" />
+        </xsd:restriction>
+      </xsd:simpleType>
+    </xsd:attribute>
+  </xsd:complexType>
+  <xsd:complexType name="id_247">
+    <xsd:attribute name="root" type="uid" use="required" />
+    <xsd:attribute name="extension" type="st" use="optional" />
+    <xsd:attribute name="nullFlavor" type="NullFlavor" use="prohibited" />
+    <xsd:attribute name="assigningAuthorityName" type="st" use="optional" />
+  </xsd:complexType>
+  <xsd:complexType name="telecom_256">
+    <xsd:attribute name="nullFlavor" type="NullFlavor" use="prohibited" />
+    <xsd:attribute name="value" type="url" use="required" />
+    <xsd:attribute name="use" type="set_TelecommunicationAddressUse" use="optional" />
+  </xsd:complexType>
+</xsd:schema>

@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "semd-validator"
+version = "0.1.0"
+description = "Валидатор СЭМД 262/282 (дистанционное наблюдение, ЕГИСЗ): XSD + schematron"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Roman Shchelchkov" }]
+keywords = ["semd", "egisz", "cda", "hl7", "schematron", "xsd", "validador", "валидатор", "сэмд"]
+dependencies = ["lxml>=5.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+semd-validate = "semd_validator.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["semd_validator*"]
+
+[tool.setuptools.package-data]
+semd_validator = ["data/**/*.xsd", "data/**/*.sch", "data/**/*.xml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
