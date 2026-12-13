@@ -1,5 +1,7 @@
 # semd-validator
 
+![CI](https://github.com/iamrasch/semd-validator/actions/workflows/ci.yml/badge.svg)
+
 Валидатор структурированных электронных медицинских документов (СЭМД)
 дистанционного наблюдения для ЕГИСЗ:
 
@@ -79,8 +81,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: your-org/semd-validator@v0.1   # или ./ при использовании из того же репозитория
-      # внутри: pip install . && semd-validate <files> --format sarif
+      - uses: iamrasch/semd-validator@v0.1.0
 ```
 
 Пример workflow с загрузкой SARIF:
@@ -128,6 +129,15 @@ jobs:
 - Схемы и правила привязаны к редакциям 1 комплектов 262/282; при
   выходе новых редакций данные обновляются через
   `scripts/prepare_data.py`.
+
+## Демонстрация для заказчика
+
+В папке [`demo/`](demo/) лежат готовые файлы для живого показа:
+четыре валидных эталона и четыре с заложенными нарушениями (каждое
+ловится и XSD, и schematron-правилом с номером из руководства).
+Запуск — вкладка **Actions** → workflow **«Validate СЭМД (ручной
+запуск)»** → **Run workflow**; отчёт печатается в логе и прикладывается
+артефактом. Подробности — в [demo/README.md](demo/README.md).
 
 ## Разработка
 
