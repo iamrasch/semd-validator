@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -38,15 +39,26 @@ class FileResult:
 
 
 _schema_cache: dict = {}
+_schema_lock = threading.Lock()
 
 
 def _schema_for(doc_type: str):
-    if doc_type not in _schema_cache:
-        xsd_path = DATA_DIR / doc_type / "xsd" / "CDA.xsd"
-        with open(xsd_path, "rb") as f:
-            schema_doc = etree.parse(f)
-        _schema_cache[doc_type] = etree.XMLSchema(schema_doc)
-    return _schema_cache[doc_type]
+    # XMLSchema/lxml не потокобезопасны — кэш на поток
+    local = getattr(_thread_schemas, "cache", None)
+    if local is None:
+        local = _thread_schemas.cache = {}
+    if doc_type not in local:
+        with _schema_lock:
+            if doc_type not in _schema_cache:
+                xsd_path = DATA_DIR / doc_type / "xsd" / "CDA.xsd"
+                with open(xsd_path, "rb") as f:
+                    schema_doc = etree.parse(f)
+                _schema_cache[doc_type] = etree.XMLSchema(schema_doc)
+        local[doc_type] = _schema_cache[doc_type]
+    return local[doc_type]
+
+
+_thread_schemas = threading.local()
 
 
 _schematron_cache: dict = {}
